@@ -199,6 +199,10 @@ async fn listed(again: bool) -> Result<Vec<String>, String> {
 
 /// WSL is a Windows affair; elsewhere there are no distributions to list and nothing to report.
 #[cfg(not(windows))]
+#[allow(
+    clippy::unused_async,
+    reason = "the signature matches the windows variant, so callers await it on every platform"
+)]
 pub(crate) async fn distributions() -> Result<Vec<String>, String> {
     Ok(Vec::new())
 }
