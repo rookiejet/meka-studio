@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { ToolCard } from './tool-card';
+import { ToolCard, ToolCatalogEntry } from './tool-card';
 
 it('shows the primary argument in the heading while retaining full arguments and results', () => {
   const html = renderToStaticMarkup(
@@ -49,4 +49,41 @@ it('keeps unknown and argument-free tools bare and preserves their error state',
   expect(html).toContain('tool-error');
   expect(html).toContain('unknown_tool');
   expect(html).toContain('Error');
+});
+
+it('lists a shell_execute entry’s command routes and leaves a tool without routes unchanged', () => {
+  const routed = renderToStaticMarkup(
+    <ToolCatalogEntry
+      tool={{
+        name: 'shell_execute',
+        description: 'Runs a command.',
+        deferred: false,
+        required_permission: 'read',
+        routes: [
+          { route: 'wsl', alias: 'Ubuntu', required_permission: 'read' },
+          {
+            route: 'ssh',
+            alias: 'redstar',
+            required_permission: 'unrestricted',
+            required_network: 'host',
+          },
+        ],
+      }}
+    />,
+  );
+  expect(routed).toContain('<code>wsl</code> · Ubuntu · read</span>');
+  expect(routed).toContain('<code>ssh</code> · redstar · unrestricted · host network</span>');
+  const bare = renderToStaticMarkup(
+    <ToolCatalogEntry
+      tool={{
+        name: 'read_file',
+        description: 'Reads a file.',
+        deferred: false,
+        required_permission: 'read',
+      }}
+    />,
+  );
+  expect(bare).toBe(
+    '<article class="tool-catalog-entry"><h3>read_file <span class="badge">read</span></h3><p>Reads a file.</p></article>',
+  );
 });

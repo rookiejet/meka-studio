@@ -4,7 +4,7 @@
     "title": "Meka HTTP API",
     "description": "Service-to-service API for driving Meka agent turns programmatically. Mirrors the wire format described in the HTTP API docs. A field that has no value is omitted from every response and event, never sent as `null`.",
     "license": { "name": "AGPL-3.0-or-later" },
-    "version": "0.96.0"
+    "version": "0.96.2"
   },
   "paths": {
     "/v1/accounts": {
@@ -4186,7 +4186,15 @@
           }
         ],
         "responses": {
-          "204": { "description": "Task canceled, or already terminal" },
+          "202": {
+            "description": "The stop is recorded but nothing here signaled the work; its row stays open",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/TaskStopAccepted" } }
+            }
+          },
+          "204": {
+            "description": "The stop reached the work's owner in this process, or the task had already ended"
+          },
           "401": {
             "description": "Authorization missing or invalid",
             "content": {
@@ -4232,6 +4240,11 @@
           "client_id": {
             "type": ["string", "null"],
             "description": "The OAuth client the account's grants are minted under, when it states one."
+          },
+          "header_keys": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "The request headers the account states, as their names alone: a value there may be a\nsecret, and knowing which names are set is the diagnostic."
           },
           "interleaved_thinking": {
             "type": ["boolean", "null"],
@@ -4410,6 +4423,29 @@
         "type": "string",
         "description": "A state an item sits in while it is on the list.",
         "enum": ["pending", "in_progress", "deferred"]
+      },
+      "CommandRouteView": {
+        "type": "object",
+        "description": "One command route `shell_execute` offers, as the configuration states it: the selector a call\nnames and the alias it is configured under, with what a call through it requires. No\ncredentials, no addresses, and nothing inferred about whether a target answers.",
+        "required": ["route", "alias", "required_permission"],
+        "properties": {
+          "alias": {
+            "type": "string",
+            "description": "The configured alias: the managed WSL distribution, or the SSH target's name from\n`[shell.ssh]`."
+          },
+          "required_network": {
+            "type": "string",
+            "description": "The network setting a call through this route requires: `host` for the SSH transport,\nwhich dials the target's address itself. Omitted where any setting serves."
+          },
+          "required_permission": {
+            "type": "string",
+            "description": "The least permission a call through this route takes: `read` for the managed WSL route,\nwhich confines itself; `unrestricted` for the SSH transport."
+          },
+          "route": {
+            "type": "string",
+            "description": "The selector a call names on `shell_execute`: `wsl`, or `ssh` with its `target` value."
+          }
+        }
       },
       "CompactRequestBody": {
         "type": "object",
@@ -4886,6 +4922,10 @@
             "type": ["string", "null"],
             "description": "The OAuth client id, read by the two subscription backends alone."
           },
+          "headers": {
+            "type": ["object", "null"],
+            "description": "Request headers sent as written, each a string value."
+          },
           "interleaved_thinking": {
             "type": ["boolean", "null"],
             "description": "Whether to send the interleaved-thinking beta, read by `anthropic-messages` alone."
@@ -4947,6 +4987,10 @@
             "type": "array",
             "items": { "type": "string" },
             "description": "The profiles a turn moves to when this one cannot serve it, in order."
+          },
+          "headers": {
+            "type": ["object", "null"],
+            "description": "Request headers sent as written, each a string value."
           },
           "max_output_tokens": { "type": ["integer", "null"], "format": "int64", "minimum": 0 },
           "max_request_bytes": { "type": ["integer", "null"], "format": "int64", "minimum": 0 },
@@ -5366,7 +5410,16 @@
             "items": { "type": "string" },
             "description": "The scopes the calling token holds, sorted. A client otherwise learns what it may do by\ncollecting 403s."
           },
-          "version": { "type": "string" }
+          "version": { "type": "string" },
+          "working_directory_targets": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WorkingDirectoryTargets",
+                "description": "The managed execution targets a working directory may name — currently a managed WSL\ndistribution — so a client learns what `POST /v1/sessions` and the working-directory\nsetting will admit before naming a directory. Scoped like\n[`Self::default_working_directory`], and omitted when the server admits none."
+              },
+              { "type": "null" }
+            ]
+          }
         }
       },
       "InstructionsResponse": {
@@ -5988,6 +6041,10 @@
           "effort": { "type": ["string", "null"] },
           "encrypted_reasoning": { "type": ["boolean", "null"] },
           "fallbacks": { "type": ["array", "null"], "items": { "type": "string" } },
+          "headers": {
+            "type": ["object", "null"],
+            "description": "The request headers sent as written, replaced whole; `null` removes them all."
+          },
           "max_output_tokens": { "type": ["integer", "null"], "format": "int64", "minimum": 0 },
           "max_request_bytes": { "type": ["integer", "null"], "format": "int64", "minimum": 0 },
           "model": { "type": ["string", "null"] },
@@ -6108,6 +6165,11 @@
           "effort": { "type": ["string", "null"] },
           "encrypted_reasoning": { "type": ["boolean", "null"] },
           "fallbacks": { "type": "array", "items": { "type": "string" } },
+          "header_keys": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "The request headers the profile states, as their names alone: a value there may be a\nsecret, and knowing which names are set is the diagnostic."
+          },
           "max_output_tokens": { "type": ["integer", "null"], "format": "int64", "minimum": 0 },
           "max_request_bytes": { "type": ["integer", "null"], "format": "int64", "minimum": 0 },
           "model": { "type": ["string", "null"] },
@@ -6601,6 +6663,23 @@
           }
         }
       },
+      "TaskStopAccepted": {
+        "type": "object",
+        "description": "What `DELETE /v1/tasks/{task_id}` answers when the stop did not reach a live owner in this\nprocess: a recorded request is pending intent, not an outcome, and the row's own work or the\nowner-loss sweep is what will say how it ended.",
+        "required": ["task_id", "recorded", "signaled", "detail"],
+        "properties": {
+          "detail": { "type": "string", "description": "What the caller should expect next." },
+          "recorded": {
+            "type": "boolean",
+            "description": "Whether a durable stop request is recorded for its row."
+          },
+          "signaled": {
+            "type": "boolean",
+            "description": "Whether a live owner was signaled. Always false here: a signaled stop is answered `204`."
+          },
+          "task_id": { "type": "string", "description": "The task the stop was requested for." }
+        }
+      },
       "ToolResultContentView": {
         "oneOf": [
           {
@@ -6678,6 +6757,11 @@
           "required_permission": {
             "type": "string",
             "description": "Permission level this tool needs: `none`, `read`, `workspace` or `unrestricted`."
+          },
+          "routes": {
+            "type": ["array", "null"],
+            "items": { "$ref": "#/components/schemas/CommandRouteView" },
+            "description": "The command routes this tool offers, when it has any: `shell_execute` naming what a call\nmay route through. Omitted on every other tool, and on a `shell_execute` with no route."
           }
         }
       },
@@ -6874,6 +6958,15 @@
           "output_tokens": { "type": "integer", "format": "int64", "minimum": 0 }
         }
       },
+      "WorkingDirectoryTargets": {
+        "type": "object",
+        "description": "The managed execution targets a session's working directory can be admitted through. One arm\nper managed target; a server with none omits the whole map.",
+        "properties": {
+          "wsl": {
+            "oneOf": [{ "$ref": "#/components/schemas/WslDirectoryTarget" }, { "type": "null" }]
+          }
+        }
+      },
       "WriteInstructionsRequest": {
         "type": "object",
         "description": "The body of `PUT /v1/instructions`.",
@@ -6961,6 +7054,12 @@
           }
         },
         "additionalProperties": false
+      },
+      "WslDirectoryTarget": {
+        "type": "object",
+        "description": "The managed WSL target: a working directory is admitted only inside `distribution`, and only\nwhen the whole managed target is enabled (`[shell.wsl]`, the sandbox, and a served process's\n`[serve].command_targets`).",
+        "required": ["distribution"],
+        "properties": { "distribution": { "type": "string" } }
       }
     },
     "securitySchemes": {

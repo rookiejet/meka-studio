@@ -3093,6 +3093,21 @@ progress:where(:not([data-surface^='monaco'] *))::-moz-progress-bar {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.directory-posix {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 6px 6px;
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+  font-size: 0.72rem;
+}
+.directory-posix small {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 @media (pointer: coarse) {
   .directory-option {
     min-height: 44px;

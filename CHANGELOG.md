@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- WSL distribution folders in Files: `GET /api/files/roots` lists
+  each installed distribution's share beside the drives, and Files browses one over the Windows
+  share — listing, breadcrumbs, text preview and a manual refresh — while writes, Git, terminals
+  and archives stay native. A WSL listing runs no host Git discovery and shows no host home
+  folder, and a missing WSL or a failed discovery leaves the native roots standing with the
+  reason beside them.
+- The working directory picker offers the managed WSL distribution Meka advertises, where Studio
+  and Meka are known to see one filesystem — the desktop app with its sidecar, or a standalone
+  deployment confirmed by `[meka].shared_filesystem` — and a
+  POSIX path typed inside it is chosen as the UNC path it names. Otherwise a WSL directory is
+  paste-only, for Meka to validate.
+- The Tools tab lists a tool's command routes beside its description — the route selector and
+  configured alias (`wsl · Ubuntu`, `ssh · redstar`) with what each requires (`read`,
+  `unrestricted`, `host network`) — as configuration facts, with nothing invented where the
+  configuration says nothing. Tools without routes render exactly as before.
+
+### Changed
+
+- Subshell work reads like shell work: `subshell_execute` takes the command icon and counts as a
+  command in a run's line, its history summary shows the command, and `subshell_open`,
+  `subshell_close` and `subshell_export` summarize by their handle.
+- The web app builds on Node 24 through 26 (`engines`), with CI still on 24.
+
+### Fixed
+
+- Building the web app on Windows: the post-build compression step read its folder as a URL
+  pathname, which spelled `C:\C:\…` and failed on any Node; it takes the path properly now.
+- Files on a WSL distribution's share are looked at and never written through, on the server as
+  well as in the interface: a saved text, a folder made, a move's source or destination, a
+  deletion and an upload's target and its pieces are refused where they name a WSL share, with
+  the reason that writes to a WSL distribution stay native. A listing no longer fails whole over
+  one entry whose metadata cannot be read: the entry is left out and the rest are listed. And a
+  browse of a distribution that is not installed answers as a location that is not there, like
+  any missing path, rather than as one Meka Studio may not reach.
+
 ## [0.48.0] - 2026-12-01
 
 ### Added

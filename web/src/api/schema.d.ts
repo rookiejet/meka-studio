@@ -1057,6 +1057,11 @@ export interface components {
       base_url?: string | null;
       /** @description The OAuth client the account's grants are minted under, when it states one. */
       client_id?: string | null;
+      /**
+       * @description The request headers the account states, as their names alone: a value there may be a
+       *     secret, and knowing which names are set is the diagnostic.
+       */
+      header_keys?: string[];
       /** @description Whether the interleaved-thinking beta is sent, when the account states it. */
       interleaved_thinking?: boolean | null;
       /** @description The longest tool name the endpoint takes, when the account states it. */
@@ -1218,6 +1223,30 @@ export interface components {
      * @enum {string}
      */
     ChecklistStatus: 'pending' | 'in_progress' | 'deferred';
+    /**
+     * @description One command route `shell_execute` offers, as the configuration states it: the selector a call
+     *     names and the alias it is configured under, with what a call through it requires. No
+     *     credentials, no addresses, and nothing inferred about whether a target answers.
+     */
+    CommandRouteView: {
+      /**
+       * @description The configured alias: the managed WSL distribution, or the SSH target's name from
+       *     `[shell.ssh]`.
+       */
+      alias: string;
+      /**
+       * @description The network setting a call through this route requires: `host` for the SSH transport,
+       *     which dials the target's address itself. Omitted where any setting serves.
+       */
+      required_network?: string;
+      /**
+       * @description The least permission a call through this route takes: `read` for the managed WSL route,
+       *     which confines itself; `unrestricted` for the SSH transport.
+       */
+      required_permission: string;
+      /** @description The selector a call names on `shell_execute`: `wsl`, or `ssh` with its `target` value. */
+      route: string;
+    };
     CompactRequestBody: {
       /**
        * @description Free-text guidance on what to preserve or drop, the wire equivalent of `/compact
@@ -1555,6 +1584,8 @@ export interface components {
       base_url?: string | null;
       /** @description The OAuth client id, read by the two subscription backends alone. */
       client_id?: string | null;
+      /** @description Request headers sent as written, each a string value. */
+      headers?: Record<string, unknown> | null;
       /** @description Whether to send the interleaved-thinking beta, read by `anthropic-messages` alone. */
       interleaved_thinking?: boolean | null;
       /** @description The longest tool name the endpoint takes, in bytes, read by the three API-key backends. */
@@ -1601,6 +1632,8 @@ export interface components {
       encrypted_reasoning?: boolean | null;
       /** @description The profiles a turn moves to when this one cannot serve it, in order. */
       fallbacks?: string[];
+      /** @description Request headers sent as written, each a string value. */
+      headers?: Record<string, unknown> | null;
       /** Format: int64 */
       max_output_tokens?: number | null;
       /** Format: int64 */
@@ -1927,6 +1960,7 @@ export interface components {
        */
       scopes: string[];
       version: string;
+      working_directory_targets?: components['schemas']['WorkingDirectoryTargets'] | null;
     };
     InstructionsResponse: {
       /** @description The resolved instruction text the agent runs under, omitted when there is none. */
@@ -2426,6 +2460,8 @@ export interface components {
       effort?: string | null;
       encrypted_reasoning?: boolean | null;
       fallbacks?: string[] | null;
+      /** @description The request headers sent as written, replaced whole; `null` removes them all. */
+      headers?: Record<string, unknown> | null;
       /** Format: int64 */
       max_output_tokens?: number | null;
       /** Format: int64 */
@@ -2536,6 +2572,11 @@ export interface components {
       effort?: string | null;
       encrypted_reasoning?: boolean | null;
       fallbacks?: string[];
+      /**
+       * @description The request headers the profile states, as their names alone: a value there may be a
+       *     secret, and knowing which names are set is the diagnostic.
+       */
+      header_keys?: string[];
       /** Format: int64 */
       max_output_tokens?: number | null;
       /** Format: int64 */
@@ -2975,6 +3016,21 @@ export interface components {
       /** @description The provider's own word for it, as sent. */
       word?: string | null;
     };
+    /**
+     * @description What `DELETE /v1/tasks/{task_id}` answers when the stop did not reach a live owner in this
+     *     process: a recorded request is pending intent, not an outcome, and the row's own work or the
+     *     owner-loss sweep is what will say how it ended.
+     */
+    TaskStopAccepted: {
+      /** @description What the caller should expect next. */
+      detail: string;
+      /** @description Whether a durable stop request is recorded for its row. */
+      recorded: boolean;
+      /** @description Whether a live owner was signaled. Always false here: a signaled stop is answered `204`. */
+      signaled: boolean;
+      /** @description The task the stop was requested for. */
+      task_id: string;
+    };
     ToolResultContentView:
       | {
           text: string;
@@ -3025,6 +3081,11 @@ export interface components {
       name: string;
       /** @description Permission level this tool needs: `none`, `read`, `workspace` or `unrestricted`. */
       required_permission: string;
+      /**
+       * @description The command routes this tool offers, when it has any: `shell_execute` naming what a call
+       *     may route through. Omitted on every other tool, and on a `shell_execute` with no route.
+       */
+      routes?: components['schemas']['CommandRouteView'][] | null;
     };
     ToolsResponse: {
       tools: components['schemas']['ToolView'][];
@@ -3170,6 +3231,13 @@ export interface components {
       /** Format: int64 */
       output_tokens: number;
     };
+    /**
+     * @description The managed execution targets a session's working directory can be admitted through. One arm
+     *     per managed target; a server with none omits the whole map.
+     */
+    WorkingDirectoryTargets: {
+      wsl?: components['schemas']['WslDirectoryTarget'] | null;
+    };
     /** @description The body of `PUT /v1/instructions`. */
     WriteInstructionsRequest: {
       /** @description The standing instructions, written whole to `instructions.md`; blank removes the file. */
@@ -3240,6 +3308,14 @@ export interface components {
        *     creation.
        */
       priority?: number | null;
+    };
+    /**
+     * @description The managed WSL target: a working directory is admitted only inside `distribution`, and only
+     *     when the whole managed target is enabled (`[shell.wsl]`, the sandbox, and a served process's
+     *     `[serve].command_targets`).
+     */
+    WslDirectoryTarget: {
+      distribution: string;
     };
   };
   responses: never;
@@ -8322,7 +8398,16 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Task canceled, or already terminal */
+      /** @description The stop is recorded but nothing here signaled the work; its row stays open */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TaskStopAccepted'];
+        };
+      };
+      /** @description The stop reached the work's owner in this process, or the task had already ended */
       204: {
         headers: {
           [name: string]: unknown;

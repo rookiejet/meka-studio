@@ -1,6 +1,6 @@
 # API schema maintenance
 
-`meka-0.96.0.json` was captured from Meka `0.96.0`, commit `c3653471788139e451e8904ff9f89567d07167b9`, through `/v1/openapi.json` with `[serve].docs = true`. The generated REST types are committed in `web/src/api/schema.d.ts`; runtime connections do not require schema access.
+`meka-0.96.0.json` was captured from Meka `0.96.0` with the working-directory discovery fields, the uncommitted working-directory work tree, through `/v1/openapi.json` with `[serve].docs = true`. The generated REST types are committed in `web/src/api/schema.d.ts`; runtime connections do not require schema access.
 
 Meka Studio requires Meka 0.95.0 or newer and refuses older servers when it connects. Compared with 0.68.0, the 0.70.0 and 0.71.0 APIs change these shapes the client used:
 

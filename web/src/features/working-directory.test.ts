@@ -5,10 +5,12 @@ import {
   folderChoices,
   fromHome,
   hasFolder,
+  posixInRoot,
   recentDirectories,
   sameDirectory,
   typedPath,
   typedWithin,
+  wslOffered,
 } from './working-directory';
 
 type Entry = Gateway['Entry'];
@@ -203,5 +205,36 @@ describe('paths from home', () => {
     expect(fromHome('/srv/x', '/home/user')).toBe('/srv/x');
     expect(fromHome('/srv/x', undefined)).toBe('/srv/x');
     expect(fromHome('/srv/x', '/')).toBe('/srv/x');
+  });
+});
+
+describe('WSL directories', () => {
+  it('offers the advertised distribution only where the filesystem is known shared', () => {
+    const offer = (parts: Partial<Parameters<typeof wslOffered>[0]>) =>
+      wslOffered({ advertised: 'Ubuntu', reachable: true, shared: true, ...parts });
+    expect(offer({})).toBe(true);
+    // The knowledge is the deployment's, not the listing's: a share that happens to list under
+    // the same name is not co-location.
+    expect(offer({ shared: false })).toBe(false);
+    expect(offer({ reachable: false })).toBe(false);
+    expect(offer({ advertised: undefined })).toBe(false);
+    expect(offer({ advertised: '' })).toBe(false);
+  });
+
+  it('encodes a POSIX path inside a distribution as the one UNC spelling', () => {
+    expect(posixInRoot('\\\\wsl.localhost\\Ubuntu', '/home/dev/Build Tools')).toBe(
+      '\\\\wsl.localhost\\Ubuntu\\home\\dev\\Build Tools',
+    );
+    expect(posixInRoot('\\\\wsl$\\Ubuntu', '/home/./dev/../src')).toBe(
+      '\\\\wsl.localhost\\Ubuntu\\home\\src',
+    );
+    // The distribution root is addressable; the chooser keeps it from being chosen.
+    expect(posixInRoot('\\\\wsl.localhost\\Ubuntu', '/')).toBe('\\\\wsl.localhost\\Ubuntu');
+  });
+
+  it('reports what it cannot address', () => {
+    expect(posixInRoot('\\\\wsl.localhost\\Ubuntu', 'home/dev')).toBeUndefined();
+    expect(posixInRoot('\\\\wsl.localhost\\Ubuntu', '')).toBeUndefined();
+    expect(posixInRoot('\\\\wsl.localhost\\Ubuntu', '/home/\u0000dev')).toBeUndefined();
   });
 });

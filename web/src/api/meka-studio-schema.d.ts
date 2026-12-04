@@ -520,7 +520,9 @@ export interface paths {
     };
     /**
      * The folders every other is within: on Windows, the root of each drive with a letter, `C:\`,
-     *     mapped network drives among them; elsewhere, `/` alone.
+     *     mapped network drives among them, and each installed WSL distribution's share; elsewhere, `/`.
+     *     WSL distributions are found on Windows alone, on demand and bounded; when they cannot be, the
+     *     native roots stand unchanged and `wsl_error` says why beside them.
      */
     get: operations['roots'];
     put?: never;
@@ -1088,6 +1090,12 @@ export interface components {
     Features: {
       /** @description Whether push notifications can be sent. */
       push: boolean;
+      /**
+       * @description Whether Studio and Meka are known to see one filesystem — the desktop app with its
+       *     sidecar, or a standalone deployment the operator has confirmed — which is what lets the
+       *     directory chooser offer a WSL distribution Studio lists as where a session will run.
+       */
+      shared_filesystem: boolean;
       /** @description Whether terminals may be opened. */
       terminal: boolean;
     };
@@ -1362,6 +1370,32 @@ export interface components {
     Rename: {
       /** @description The name; empty goes back to the default. */
       name: string;
+    };
+    /** @description A root folder every other is within: a drive's root or `/`, or a WSL distribution's share. */
+    Root: {
+      /** @description The WSL distribution it is the share of; none for a native root. */
+      distribution?: string | null;
+      kind: components['schemas']['RootKind'];
+      /** @description How it is shown in a menu of roots. */
+      label: string;
+      /** @description Its absolute path, to open: `C:\`, `/`, or `\\wsl.localhost\<distro>`. */
+      path: string;
+      /** @description The WSL share's UNC root, `\\wsl.localhost\<distro>`; none for a native root. */
+      unc?: string | null;
+    };
+    /**
+     * @description What kind of root a root folder is.
+     * @enum {string}
+     */
+    RootKind: 'native' | 'wsl';
+    /** @description The root folders, and whether WSL distributions could be listed at all. */
+    Roots: {
+      roots: components['schemas']['Root'][];
+      /**
+       * @description Why WSL distributions are missing from `roots`, in words; none where they were listed,
+       *     however few, and where WSL is nothing this system has.
+       */
+      wsl_error?: string | null;
     };
     /** @description Text to save as a file. */
     SaveText: {
@@ -2722,7 +2756,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': string[];
+          'application/json': components['schemas']['Roots'];
         };
       };
     };

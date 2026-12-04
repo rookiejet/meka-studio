@@ -59,6 +59,7 @@ import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { SwitchField } from '../components/ui/switch';
 import { Empty, ErrorNotice, Field, FoldedText, Json, Loading } from '../components/common';
+import { ToolCatalogEntry } from '../components/tool-card';
 import { Conversation } from './conversation';
 import { NewConversation } from './new-conversation';
 import { WorkingDirectoryField } from './working-directory-picker';
@@ -1254,13 +1255,7 @@ function SessionTools({ sessionId }: { sessionId: string }) {
       {tools.isPending && <Loading label="Loading available tools…" fill />}
       {tools.data?.tools.length === 0 && <Empty title="No tool catalog available" />}
       {tools.data?.tools.map((tool) => (
-        <article className="tool-catalog-entry" key={tool.name}>
-          <h3>
-            {tool.name} <span className="badge">{tool.required_permission}</span>
-            {tool.deferred && <span className="badge">Deferred</span>}
-          </h3>
-          <p>{tool.description}</p>
-        </article>
+        <ToolCatalogEntry key={tool.name} tool={tool} />
       ))}
     </div>
   );

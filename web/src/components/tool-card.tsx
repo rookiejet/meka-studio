@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Command } from 'lucide-react';
+import type { Schema } from '../api/client';
 import { toolSummary } from '../session/tool-summary';
 import { Json } from './common';
 import { toolIconKey, toolIcons } from './tool-icons';
@@ -85,5 +86,31 @@ export function ToolCard({
       {card}
       {preview}
     </div>
+  );
+}
+
+/** One entry of a session's tool catalog: what the tool takes, and the command routes it offers. */
+export function ToolCatalogEntry({ tool }: { tool: Schema['ToolView'] }) {
+  return (
+    <article className="tool-catalog-entry">
+      <h3>
+        {tool.name} <span className="badge">{tool.required_permission}</span>
+        {tool.deferred && <span className="badge">Deferred</span>}
+      </h3>
+      <p>{tool.description}</p>
+      {tool.routes?.length ? (
+        <div className="card-meta">
+          {/* Each route as the configuration states it: what a call names and what it takes,
+              never a credential, an address, or whether the target answers. */}
+          {tool.routes.map((route) => (
+            <span className="tag" key={`${route.route} ${route.alias}`}>
+              <code>{route.route}</code>
+              {` · ${route.alias} · ${route.required_permission}`}
+              {route.required_network ? ` · ${route.required_network} network` : null}
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </article>
   );
 }

@@ -896,6 +896,57 @@ async fn files_list_and_uploads_land_through_the_api() {
 }
 
 #[tokio::test]
+async fn roots_are_typed_with_the_native_ones_unchanged() {
+    let (_app, router, _, _dir) = meka_studio().await;
+    let unsigned = send(
+        &router,
+        request("GET", "/api/files/roots")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(unsigned.status(), StatusCode::UNAUTHORIZED);
+    let cookie = sign_in(&router).await;
+    let response = send(
+        &router,
+        request("GET", "/api/files/roots")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let roots = json(response).await;
+    let all = roots["roots"].as_array().unwrap();
+    let native: Vec<String> = all
+        .iter()
+        .filter(|root| root["kind"] == "native")
+        .map(|root| root["path"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        native,
+        crate::files::native_roots().unwrap(),
+        "native roots are exactly as they were"
+    );
+    for root in all {
+        assert!(!root["path"].as_str().unwrap().is_empty());
+        assert!(!root["label"].as_str().unwrap().is_empty());
+        if root["kind"] == "wsl" {
+            let distribution = root["distribution"].as_str().unwrap();
+            let unc = root["unc"].as_str().unwrap();
+            assert_eq!(unc, root["path"].as_str().unwrap());
+            assert_eq!(unc, format!(r"\\wsl.localhost\{distribution}"));
+        } else {
+            assert_eq!(root["kind"], "native");
+            assert_eq!(root["distribution"], serde_json::Value::Null);
+            assert_eq!(root["unc"], serde_json::Value::Null);
+        }
+    }
+    let failed = &roots["wsl_error"];
+    assert!(failed.is_null() || failed.is_string(), "{failed}");
+}
+
+#[tokio::test]
 async fn a_listing_names_its_repository_and_git_says_how_that_stands() {
     let (app, router, _, dir) = meka_studio().await;
     if !app.git.available().await {
@@ -1394,6 +1445,191 @@ async fn text_saved_through_the_api_lands_only_over_what_was_read() {
     assert_eq!(json(stale).await["type"], "urn:meka-studio:changed");
     let there = send(&router, save("two", None)).await;
     assert_eq!(there.status(), StatusCode::CONFLICT);
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn writes_into_a_wsl_share_are_refused_and_reads_stay_as_they_are() {
+    let (app, router, _, dir) = meka_studio().await;
+    let cookie = sign_in(&router).await;
+    let share = r"\\wsl.localhost\not-a-real-distro-xyz\home";
+    let native = dir.path().join("work").join("a.txt");
+    let back = dir.path().join("work").join("b.txt");
+    std::fs::write(&native, "alpha").unwrap();
+    // An upload naming a WSL share, which no request could have started: its later steps are
+    // refused like the rest.
+    app.store
+        .add_upload(&crate::store::UploadRow {
+            id: "wsl-upload".to_owned(),
+            dir: share.to_owned(),
+            name: "up.bin".to_owned(),
+            size: 3,
+            temp: format!("{}wsl-upload", crate::files::UPLOAD_PREFIX),
+            active_at: chrono::Utc::now(),
+        })
+        .await
+        .unwrap();
+    let write = |method: &str, path: &str, body: serde_json::Value| {
+        request(method, path)
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
+    let mut writes = vec![
+        write(
+            "PUT",
+            "/api/files/text",
+            serde_json::json!({ "path": format!(r"{share}\note.md"), "text": "hi" }),
+        ),
+        write(
+            "POST",
+            "/api/files/folders",
+            serde_json::json!({ "path": format!(r"{share}\made") }),
+        ),
+        write(
+            "POST",
+            "/api/files/delete",
+            serde_json::json!({ "path": format!(r"{share}\x.txt") }),
+        ),
+        write(
+            "POST",
+            "/api/files/move",
+            serde_json::json!({ "from": native, "to": format!(r"{share}\moved.txt") }),
+        ),
+        write(
+            "POST",
+            "/api/files/move",
+            serde_json::json!({ "from": format!(r"{share}\x.txt"), "to": back }),
+        ),
+        write(
+            "POST",
+            "/api/files/uploads",
+            serde_json::json!({ "dir": share, "name": "up.bin", "size": 3 }),
+        ),
+        write(
+            "POST",
+            "/api/files/uploads/wsl-upload/finish",
+            serde_json::json!({}),
+        ),
+    ];
+    writes.push(
+        request("PUT", "/api/files/uploads/wsl-upload/chunk?offset=0")
+            .header(header::COOKIE, &cookie)
+            .body(Body::from("abc"))
+            .unwrap(),
+    );
+    for asked in writes {
+        let response = send(&router, asked).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let problem = json(response).await;
+        assert_eq!(problem["type"], "urn:meka-studio:refused");
+        assert!(
+            problem["detail"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("stay native"),
+            "{problem}"
+        );
+    }
+    // Reading one is still reading: whatever it answers, it is never the refusal to write.
+    let encoded = percent_encoding::utf8_percent_encode(share, percent_encoding::NON_ALPHANUMERIC)
+        .to_string();
+    for read in [
+        request("GET", &format!("/api/files/list?path={encoded}"))
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap(),
+        request("GET", &format!("/api/files/text?path={encoded}"))
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap(),
+    ] {
+        let problem = json(send(&router, read).await).await;
+        assert!(
+            !problem["detail"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("stay native"),
+            "a read is not a refusal to write: {problem}"
+        );
+    }
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_listing_goes_on_past_an_entry_that_cannot_be_looked_at() {
+    let (_app, router, _, dir) = meka_studio().await;
+    let cookie = sign_in(&router).await;
+    let work = dir.path().join("work");
+    std::fs::write(work.join("a.txt"), "alpha").unwrap();
+    std::fs::write(work.join("b.txt"), "beta").unwrap();
+    // `NUL` made under the long-form path, which names it as the file system has it: it lists
+    // with the rest of the folder, but no plain path looks at it.
+    std::fs::write(format!(r"\\?\{}\NUL", work.display()), "gamma").unwrap();
+    let encoded = percent_encoding::utf8_percent_encode(
+        &work.display().to_string(),
+        percent_encoding::NON_ALPHANUMERIC,
+    )
+    .to_string();
+    let listing = send(
+        &router,
+        request("GET", &format!("/api/files/list?path={encoded}"))
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(listing.status(), StatusCode::OK);
+    let listing = json(listing).await;
+    let names: Vec<&str> = listing["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["a.txt", "b.txt"],
+        "the entry that cannot be looked at is left out whole, and the rest are listed"
+    );
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_browse_of_a_distribution_that_is_not_installed_is_not_there() {
+    let (_app, router, _, _dir) = meka_studio().await;
+    let cookie = sign_in(&router).await;
+    let roots = json(
+        send(
+            &router,
+            request("GET", "/api/files/roots")
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await,
+    )
+    .await;
+    if !roots["wsl_error"].is_null() {
+        // What distributions are installed could not be listed: nothing says one is missing.
+        return;
+    }
+    let path = r"\\wsl.localhost\not-a-real-distro-xyz\home";
+    let encoded =
+        percent_encoding::utf8_percent_encode(path, percent_encoding::NON_ALPHANUMERIC).to_string();
+    let missing = send(
+        &router,
+        request("GET", &format!("/api/files/list?path={encoded}"))
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    let problem = json(missing).await;
+    assert_eq!(problem["type"], "urn:meka-studio:not-found");
+    assert_eq!(problem["detail"], format!("{path} is not there"));
 }
 
 #[tokio::test]

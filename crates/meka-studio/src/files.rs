@@ -14,6 +14,7 @@
 
 mod folder;
 pub(crate) mod watch;
+pub(crate) mod wsl;
 pub(crate) mod zip;
 
 use std::{
@@ -157,16 +158,21 @@ impl From<FilesError> for ApiError {
 
 /// `path` as Files takes it: absolute, or from the home folder with `~`, its `.` and `..` resolved
 /// as written. On Windows it starts with a drive, `C:\`, or a share, `\\server\share\`, and
-/// either slash separates. Nothing is trimmed: a name may begin or end with a space.
+/// either slash separates; a WSL distribution's share is spelled one way,
+/// `\\wsl.localhost\<distro>\…`, however its alias came. Nothing is trimmed: a name may begin or
+/// end with a space.
 pub(crate) fn resolve(path: &str) -> Result<PathBuf, FilesError> {
     if path.contains('\0') {
         return Err(FilesError::BadPath("a path cannot hold a NUL".to_owned()));
     }
-    let expanded = match path.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with(std::path::is_separator) => {
-            crate::config::home()?.join(rest.trim_start_matches(std::path::is_separator))
-        }
-        _ => PathBuf::from(path),
+    let expanded = match wsl::canonical(path).map_err(|why| FilesError::BadPath(why.to_owned()))? {
+        Some(canonical) => PathBuf::from(canonical),
+        None => match path.strip_prefix('~') {
+            Some(rest) if rest.is_empty() || rest.starts_with(std::path::is_separator) => {
+                crate::config::home()?.join(rest.trim_start_matches(std::path::is_separator))
+            }
+            _ => PathBuf::from(path),
+        },
     };
     if !expanded.is_absolute() {
         return Err(FilesError::BadPath(
@@ -226,10 +232,111 @@ fn open_folder(path: &Path) -> Result<Folder, FilesError> {
     Folder::open(path).map_err(|error| FilesError::io(error, &shown(path)))
 }
 
+/// The path a browse request names: as [`resolve`], and one within a WSL distribution's share
+/// only where that distribution is installed. Windows has no share for a distribution it does
+/// not have, so a path into one answers as a missing location like any path that is gone; one
+/// installed but out of reach keeps the refusal it meets with. Where the distributions could not
+/// be listed, the path goes on as it came rather than answering from a half-known list.
+pub(crate) async fn browse(path: &str) -> Result<PathBuf, FilesError> {
+    let asked = resolve(path)?;
+    if wsl::is_wsl(&asked)
+        && let Ok(installed) = wsl::distributions().await
+        && !wsl::is_installed(&asked, &installed)
+    {
+        return Err(FilesError::NotFound(shown(&asked)));
+    }
+    Ok(asked)
+}
+
+/// Writes to a WSL distribution stay native: its share is only looked at here, so a change asked
+/// for in one is refused before anything is touched.
+fn writes_stay_native(path: &Path) -> Result<(), FilesError> {
+    if wsl::is_wsl(path) {
+        return Err(FilesError::Refused(format!(
+            "writes to a WSL distribution stay native; {} is only looked at here",
+            shown(path)
+        )));
+    }
+    Ok(())
+}
+
+/// What kind of root a root folder is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum RootKind {
+    /// A drive's root, `C:\`, or `/`.
+    Native,
+    /// A WSL distribution's share.
+    Wsl,
+}
+
+/// A root folder every other is within: a drive's root or `/`, or a WSL distribution's share.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub(crate) struct Root {
+    /// Its absolute path, to open: `C:\`, `/`, or `\\wsl.localhost\<distro>`.
+    pub(crate) path: String,
+    pub(crate) kind: RootKind,
+    /// How it is shown in a menu of roots.
+    pub(crate) label: String,
+    /// The WSL distribution it is the share of; none for a native root.
+    pub(crate) distribution: Option<String>,
+    /// The WSL share's UNC root, `\\wsl.localhost\<distro>`; none for a native root.
+    pub(crate) unc: Option<String>,
+}
+
+/// The root folders, and whether WSL distributions could be listed at all.
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct Roots {
+    pub(crate) roots: Vec<Root>,
+    /// Why WSL distributions are missing from `roots`, in words; none where they were listed,
+    /// however few, and where WSL is nothing this system has.
+    pub(crate) wsl_error: Option<String>,
+}
+
+impl Roots {
+    /// The roots: every native one `native` names, kept exactly as it is, and one per WSL
+    /// distribution in `wsl`. A discovery that failed keeps the native roots and says why in
+    /// `wsl_error`; it never takes the listing away.
+    pub(crate) fn new(native: Vec<String>, wsl: Result<Vec<String>, String>) -> Self {
+        let (wsl, wsl_error) = match wsl {
+            Ok(names) => (names, None),
+            Err(why) => (Vec::new(), Some(why)),
+        };
+        let roots = native
+            .into_iter()
+            .map(|path| Root {
+                label: path.clone(),
+                path,
+                kind: RootKind::Native,
+                distribution: None,
+                unc: None,
+            })
+            .chain(wsl.into_iter().map(|name| {
+                let unc = format!(r"\\wsl.localhost\{name}");
+                Root {
+                    path: unc.clone(),
+                    kind: RootKind::Wsl,
+                    label: format!("{name} (WSL)"),
+                    distribution: Some(name),
+                    unc: Some(unc),
+                }
+            }))
+            .collect();
+        Self { roots, wsl_error }
+    }
+}
+
 /// The folders every other is within: on Windows, the root of each drive with a letter, `C:\`,
-/// mapped network drives among them, though not shares only a path names, `\\server\share`;
-/// elsewhere, `/`.
-pub(crate) fn roots() -> Result<Vec<String>, FilesError> {
+/// mapped network drives among them, and each installed WSL distribution's share; elsewhere, `/`.
+/// WSL distributions are found on Windows alone, in a bounded run of `wsl.exe`; when they cannot
+/// be, the native roots stand and `wsl_error` says why.
+pub(crate) async fn roots() -> Result<Roots, FilesError> {
+    Ok(Roots::new(native_roots()?, wsl::distributions().await))
+}
+
+/// The native roots: on Windows, the root of each drive with a letter, `C:\`, mapped network
+/// drives among them, though not shares only a path names, `\\server\share`; elsewhere, `/`.
+pub(crate) fn native_roots() -> Result<Vec<String>, FilesError> {
     #[cfg(windows)]
     {
         // SAFETY: it takes nothing and only returns a mask.
@@ -495,16 +602,27 @@ impl Files {
                 }
                 match entry(&folder, name) {
                     Ok(entry) => entries.push(entry),
-                    // Gone between reading the folder and looking at it.
+                    // Gone between reading the folder and looking at it. One that cannot be
+                    // looked at at all is left out whole — an entry is shown with its size or
+                    // not at all — and the listing goes on over it: one name out of reach is
+                    // not the folder's answer to fail over.
                     Err(FilesError::NotFound(_)) => {}
-                    Err(error) => return Err(error),
+                    Err(error) => {
+                        tracing::debug!("could not look at {name} in {}: {error}", shown(&path));
+                    }
                 }
             }
             entries.sort_by(|a, b| a.name.cmp(&b.name));
             Ok(Listing {
                 path: shown(&path),
                 entries,
-                home: resolve("~").ok().map(|home| shown(&home)),
+                // A WSL distribution is not home to the host's `~`; its own home is not known
+                // here, and the host's would be another folder entirely.
+                home: if wsl::is_wsl(&path) {
+                    None
+                } else {
+                    resolve("~").ok().map(|home| shown(&home))
+                },
                 repo: None,
             })
         })
@@ -576,6 +694,7 @@ impl Files {
         text: String,
         version: Option<String>,
     ) -> Result<Saved, FilesError> {
+        writes_stay_native(&path)?;
         if text.len() as u64 > MAX_EDIT_BYTES {
             return Err(FilesError::BadPath(format!(
                 "a file saved here is at most {} MiB",
@@ -590,6 +709,8 @@ impl Files {
                 }
                 _ => path,
             };
+            // A symlink is saved as its target: where the write lands is what stays native.
+            writes_stay_native(&path)?;
             let (parent, name) = split(&path)?;
             let name = check_name(name)?;
             let folder = open_folder(parent)?;
@@ -688,6 +809,7 @@ impl Files {
         path: PathBuf,
         parents: bool,
     ) -> Result<Entry, FilesError> {
+        writes_stay_native(&path)?;
         blocking(move || {
             let (parent, name) = split(&path)?;
             let name = check_name(name)?;
@@ -717,6 +839,8 @@ impl Files {
 
     /// Moves `from` to `to`, never over something already there.
     pub(crate) async fn move_entry(&self, from: PathBuf, to: PathBuf) -> Result<(), FilesError> {
+        writes_stay_native(&from)?;
+        writes_stay_native(&to)?;
         if from == to {
             return Err(FilesError::BadPath("it is there already".to_owned()));
         }
@@ -743,6 +867,7 @@ impl Files {
 
     /// Deletes `path` for good, and everything in it.
     pub(crate) async fn delete(&self, path: PathBuf) -> Result<(), FilesError> {
+        writes_stay_native(&path)?;
         blocking(move || {
             let (parent, name) = split(&path)?;
             let folder = open_folder(parent)?;
@@ -769,6 +894,7 @@ impl Files {
         size: u64,
         replace: bool,
     ) -> Result<UploadView, FilesError> {
+        writes_stay_native(&dir)?;
         let name = check_name(OsStr::new(name))?.to_string_lossy().into_owned();
         if size > MAX_UPLOAD_BYTES {
             return Err(FilesError::BadPath("that is too large a file".to_owned()));
@@ -866,6 +992,7 @@ impl Files {
         bytes: bytes::Bytes,
     ) -> Result<UploadView, FilesError> {
         let row = self.upload_row(id).await?;
+        writes_stay_native(Path::new(&row.dir))?;
         let size = row.size;
         let upload = row.clone();
         let written = blocking(move || {
@@ -901,6 +1028,7 @@ impl Files {
     /// Puts a whole upload in its place, over a file of the same name if `replace`.
     pub(crate) async fn finish_upload(&self, id: &str, replace: bool) -> Result<Entry, FilesError> {
         let row = self.upload_row(id).await?;
+        writes_stay_native(Path::new(&row.dir))?;
         let finished = row.clone();
         let entry = blocking(move || {
             let folder = open_folder(Path::new(&finished.dir))?;
@@ -1843,7 +1971,84 @@ mod tests {
         assert_eq!(drive_roots(0b101), [r"A:\", r"C:\"]);
         assert_eq!(drive_roots((1 << 25) | (1 << 26)), [r"Z:\"]);
         #[cfg(not(windows))]
-        assert_eq!(roots().unwrap(), ["/"]);
+        assert_eq!(native_roots().unwrap(), ["/"]);
+    }
+
+    #[test]
+    fn roots_are_typed_and_a_failed_discovery_keeps_the_native_roots() {
+        let native = vec![r"C:\".to_owned(), r"D:\".to_owned()];
+        let found = Roots::new(native.clone(), Ok(vec!["Ubuntu 24.04".to_owned()]));
+        assert_eq!(found.wsl_error, None);
+        let native_roots: Vec<Root> = found
+            .roots
+            .iter()
+            .filter(|root| root.kind == RootKind::Native)
+            .cloned()
+            .collect();
+        assert_eq!(
+            native_roots
+                .iter()
+                .map(|root| root.path.as_str())
+                .collect::<Vec<_>>(),
+            [r"C:\", r"D:\"],
+            "native roots are exactly as they were"
+        );
+        for root in &native_roots {
+            assert_eq!(root.label, root.path);
+            assert_eq!(root.distribution, None);
+            assert_eq!(root.unc, None);
+        }
+        let wsl = found
+            .roots
+            .iter()
+            .find(|root| root.kind == RootKind::Wsl)
+            .unwrap();
+        assert_eq!(wsl.distribution.as_deref(), Some("Ubuntu 24.04"));
+        assert_eq!(wsl.unc.as_deref(), Some(r"\\wsl.localhost\Ubuntu 24.04"));
+        assert_eq!(wsl.path, wsl.unc.as_deref().unwrap());
+        assert!(wsl.label.contains("Ubuntu 24.04"), "{}", wsl.label);
+        // A discovery that failed leaves the native roots standing and says why beside them.
+        let failed = Roots::new(native.clone(), Err("wsl.exe was not found".to_owned()));
+        assert_eq!(failed.wsl_error.as_deref(), Some("wsl.exe was not found"));
+        assert_eq!(failed.roots.len(), native.len());
+        assert!(
+            failed
+                .roots
+                .iter()
+                .all(|root| root.kind == RootKind::Native)
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn wsl_aliases_resolve_to_one_path_and_other_paths_are_left_alone() {
+        for alias in [
+            r"\\wsl.localhost\Ubuntu 24.04\home\dev\Build Tools\Éxample",
+            r"\\wsl$\Ubuntu 24.04\home\dev\Build Tools\Éxample",
+            r"\\?\UNC\wsl.localhost\Ubuntu 24.04\home\dev\Build Tools\Éxample",
+            "//wsl.localhost/Ubuntu 24.04/home/dev/Build Tools/Éxample",
+        ] {
+            assert_eq!(
+                resolve(alias).unwrap(),
+                Path::new(r"\\wsl.localhost\Ubuntu 24.04\home\dev\Build Tools\Éxample"),
+                "{alias}"
+            );
+        }
+        assert_eq!(
+            resolve(r"\\wsl$\Ubuntu\home\dev\Build Tools\").unwrap(),
+            Path::new(r"\\wsl.localhost\Ubuntu\home\dev\Build Tools"),
+            "a trailing separator is not part of the name"
+        );
+        assert_eq!(
+            resolve(r"\\server\share\home").unwrap(),
+            Path::new(r"\\server\share\home"),
+            "a generic UNC path goes on as it came"
+        );
+        assert_eq!(
+            resolve(r"\\?\UNC\server\share\home").unwrap(),
+            Path::new(r"\\server\share\home"),
+            "which the long form only names plainly"
+        );
     }
 
     #[test]

@@ -1,27 +1,56 @@
 import * as Popover from '@radix-ui/react-popover';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
-import { ArrowUp, Check, ChevronDown, ChevronRight, Folder, FolderPlus } from 'lucide-react';
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Folder,
+  FolderPlus,
+  TerminalSquare,
+} from 'lucide-react';
 import { ApiError, type Schema } from '../api/client';
-import { gatewayKey, useCan, useConnection, useResource, useRuntime } from '../connections/context';
+import {
+  gatewayKey,
+  useCan,
+  useConnection,
+  useDesktopApp,
+  useGateway,
+  useResource,
+  useRuntime,
+} from '../connections/context';
 import { useAction } from '../components/actions';
 import { ErrorNotice, Field } from '../components/common';
 import type { Gateway } from '../api/gateway';
 import { Button } from '../components/ui/button';
 import { MiddleEllipsis } from '../components/middle-ellipsis';
-import { Drives, PathTrail } from '../components/path-trail';
+import { PathTrail } from '../components/path-trail';
 import { useMediaQuery } from '../components/media-query';
 import { useOverlayPadding } from '../components/visual-viewport';
-import { basename, isAbsolute, isRoot, isWindows, join, parent } from '../files/paths';
+import {
+  basename,
+  isAbsolute,
+  isRoot,
+  isSameRoot,
+  isWindows,
+  isWslPath,
+  join,
+  parent,
+  rootOf,
+} from '../files/paths';
+import { RootsMenu } from './roots-menu';
 import {
   directoryLabel,
   folderChoices,
   fromHome,
   hasFolder,
+  posixInRoot,
   recentDirectories,
   sameDirectory,
   typedPath,
   typedWithin,
+  wslOffered,
 } from './working-directory';
 
 type Listing = Gateway['Listing'];
@@ -106,9 +135,30 @@ export function WorkingDirectoryField({
 }
 
 /**
+ * What the chooser knows of WSL: the distribution Meka advertises, offered only where Studio and
+ * Meka are known to see one filesystem and Studio can list that distribution's share. Everything
+ * else stays paste-only, for Meka to validate.
+ */
+function useWslOffer(): { offered: boolean; distribution: string | undefined } {
+  const distribution = useConnection().info?.working_directory_targets?.wsl?.distribution;
+  const desktop = useDesktopApp();
+  const status = useGateway<Gateway['StatusView']>('/api/status');
+  const roots = useGateway<Gateway['Roots']>('/api/files/roots');
+  const shared = desktop || (status.data?.features.shared_filesystem ?? false);
+  const reachable =
+    roots.data?.roots.some((root) => root.kind === 'wsl' && root.distribution === distribution) ??
+    false;
+  return {
+    offered: wslOffered({ advertised: distribution, reachable, shared }),
+    distribution,
+  };
+}
+
+/**
  * The working directory, chosen in a popover opened by `children`: a recent folder, a folder in the
  * one shown, which starts as the folder chosen, or that folder itself. Typing narrows the folders
- * shown, or names a path to show.
+ * shown, or names a path to show. Within a managed WSL distribution's share, a POSIX path typed
+ * names the folder it lands in.
  */
 function DirectoryChooser({
   value,
@@ -140,9 +190,12 @@ function DirectoryChooser({
   const [text, setText] = useState('');
   // The row the arrow keys moved to; without one, the first row while typing, else none.
   const [cursor, setCursor] = useState<number>();
+  // A POSIX path typed within a WSL distribution's share, to name a folder inside it.
+  const [posix, setPosix] = useState('');
   const field = useRef<HTMLInputElement>(null);
   const listId = useId();
   const recentLabel = useId();
+  const posixId = useId();
   const collisionPadding = useOverlayPadding();
   const coarse = useMediaQuery('(pointer: coarse)');
   // Fetched once for suggestions; session creation invalidates it, so it needs no polling.
@@ -157,6 +210,7 @@ function DirectoryChooser({
     .filter((path) => !sameDirectory(path, value))
     .slice(0, RECENT);
   const making = useAction();
+  const wsl = useWslOffer();
   const typing = text.trim() !== '';
   const named = typedWithin(base, text);
   const typed = typedPath(named);
@@ -180,9 +234,18 @@ function DirectoryChooser({
   const name = typed?.name ?? '';
   const home = listing.data?.home ?? undefined;
   const choices = listed ? folderChoices(listed.entries, name) : [];
+  // Within a WSL distribution's share Studio can offer, its folders are walked and a POSIX path
+  // names one inside it. Everything else stays paste-only, for Meka to validate.
+  const inWsl = wsl.offered && shown !== undefined && isWslPath(shown);
+  // A distribution's root can be walked but not chosen: a session works inside one.
+  const atDistroRoot = inWsl && shown !== undefined && isSameRoot(shown, rootOf(shown));
+  const addressed = inWsl && posix ? posixInRoot(rootOf(shown ?? ''), posix) : undefined;
+  // A WSL directory is never made this way: choosing one names a share, and a share a listing
+  // cannot see is a directory to repair, not one to invent.
   const makeable =
     upToDate &&
     name !== '' &&
+    !isWslPath(named) &&
     (missing || (listed !== undefined && !hasFolder(listed.entries, name, isWindows(listed.path))));
   const rows: Row[] = [
     ...(typing ? [] : recent.map((path): Row => ({ kind: 'recent', path }))),
@@ -211,6 +274,7 @@ function DirectoryChooser({
     setBase(path);
     setText('');
     setCursor(undefined);
+    setPosix('');
     if (!coarse) field.current?.focus();
   }
   function up() {
@@ -236,6 +300,7 @@ function DirectoryChooser({
       setBase(value.trim() || start || '~');
       setText('');
       setCursor(undefined);
+      setPosix('');
       making.reset();
     }
     setOpen(next);
@@ -250,7 +315,7 @@ function DirectoryChooser({
       event.preventDefault();
       if (!upToDate) return;
       if (row) act(row);
-      else if (listed) choose(listed.path);
+      else if (listed && !atDistroRoot) choose(listed.path);
     } else if (event.key === 'Tab' && !event.shiftKey && row && row.kind !== 'new' && upToDate) {
       event.preventDefault();
       show(row.path);
@@ -384,7 +449,14 @@ function DirectoryChooser({
                 >
                   <ArrowUp size={14} />
                 </Button>
-                {shown && <Drives path={shown} onGo={show} />}
+                {shown && (
+                  <RootsMenu
+                    path={shown}
+                    onGo={show}
+                    includeWsl={wsl.offered}
+                    wslDistribution={wsl.distribution}
+                  />
+                )}
                 {shown && <PathTrail path={shown} onGo={show} />}
               </div>
               {failed && (
@@ -398,11 +470,48 @@ function DirectoryChooser({
               )}
             </div>
           </div>
+          {inWsl && (
+            <div className="directory-posix">
+              <label htmlFor={posixId}>POSIX path in this distribution</label>
+              <input
+                id={posixId}
+                value={posix}
+                placeholder="/home/me/project"
+                autoCapitalize="off"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                onChange={(event) => setPosix(event.target.value)}
+              />
+              {posix &&
+                (addressed ? (
+                  <small title={addressed}>{addressed}</small>
+                ) : (
+                  <small>This POSIX path cannot be addressed in {rootOf(shown ?? '')}</small>
+                ))}
+            </div>
+          )}
           <div className="directory-footer">
             <ErrorNotice error={making.error} />
+            {atDistroRoot && shown !== undefined && (
+              <small className="directory-section">
+                A session works inside a distribution, not at its root.
+              </small>
+            )}
+            {posix && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={!addressed || isSameRoot(addressed, rootOf(addressed))}
+                onClick={() => addressed && choose(addressed)}
+              >
+                <TerminalSquare size={14} aria-hidden="true" />
+                Use the POSIX path
+              </Button>
+            )}
             <Button
               size="sm"
-              disabled={!listed || !upToDate || making.busy}
+              disabled={!listed || !upToDate || making.busy || atDistroRoot}
               title={listed?.path}
               onClick={() => listed && choose(listed.path)}
             >

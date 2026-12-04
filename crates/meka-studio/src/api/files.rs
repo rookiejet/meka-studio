@@ -25,8 +25,8 @@ use crate::{
     auth::Signed,
     error::{ApiError, ApiResult},
     files::{
-        Entry, FilesError, Listing, Range, Saved, Text, UploadView, parse_range, range_reader,
-        resolve, watch::Watching,
+        Entry, FilesError, Listing, Range, Roots, Saved, Text, UploadView, browse, parse_range,
+        range_reader, resolve, watch::Watching, wsl,
     },
 };
 
@@ -174,15 +174,17 @@ fn path(path: &str) -> Result<std::path::PathBuf, ApiError> {
 }
 
 /// The folders every other is within: on Windows, the root of each drive with a letter, `C:\`,
-/// mapped network drives among them; elsewhere, `/` alone.
+/// mapped network drives among them, and each installed WSL distribution's share; elsewhere, `/`.
+/// WSL distributions are found on Windows alone, on demand and bounded; when they cannot be, the
+/// native roots stand unchanged and `wsl_error` says why beside them.
 #[utoipa::path(
     get,
     path = "/api/files/roots",
     tag = "files",
-    responses((status = 200, body = Vec<String>))
+    responses((status = 200, body = Roots))
 )]
-pub(crate) async fn roots(_signed: Signed) -> ApiResult<Json<Vec<String>>> {
-    Ok(Json(crate::files::roots()?))
+pub(crate) async fn roots(_signed: Signed) -> ApiResult<Json<Roots>> {
+    Ok(Json(crate::files::roots().await?))
 }
 
 #[utoipa::path(
@@ -197,12 +199,17 @@ pub(crate) async fn list(
     _signed: Signed,
     Query(query): Query<Location>,
 ) -> ApiResult<Json<Listing>> {
-    let mut listing = app.files.list(path(&query.path)?).await?;
-    listing.repo = app
-        .git
-        .repository_of(listing.path.clone().into())
-        .await
-        .map(|repo| repo.display().to_string());
+    let asked = browse(&query.path).await?;
+    let mut listing = app.files.list(asked.clone()).await?;
+    // A WSL distribution is its own world: host git knows nothing of its share, and the listing
+    // names no repository rather than guessing at one.
+    if !wsl::is_wsl(&asked) {
+        listing.repo = app
+            .git
+            .repository_of(listing.path.clone().into())
+            .await
+            .map(|repo| repo.display().to_string());
+    }
     Ok(Json(listing))
 }
 
@@ -316,7 +323,11 @@ pub(crate) async fn text(
     _signed: Signed,
     Query(query): Query<TextQuery>,
 ) -> ApiResult<Json<Text>> {
-    Ok(Json(app.files.text(path(&query.path)?, query.edit).await?))
+    Ok(Json(
+        app.files
+            .text(browse(&query.path).await?, query.edit)
+            .await?,
+    ))
 }
 
 /// Saves text as a file: over it only if it is still at the `version` it was read at, or as a new
@@ -359,7 +370,7 @@ pub(crate) async fn raw(
     Query(query): Query<RawQuery>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let download = app.files.open_file(path(&query.path)?).await?;
+    let download = app.files.open_file(browse(&query.path).await?).await?;
     let mime = mime_guess::from_path(&download.name).first_or_octet_stream();
     let essence = mime.essence_str().to_owned();
     let in_place = !query.download
@@ -548,7 +559,7 @@ pub(crate) async fn zip(
             let selection = app.files.selection(&id)?;
             (selection.folder, Some(selection.chosen))
         }
-        (None, Some(folder)) => (path(&folder)?, None),
+        (None, Some(folder)) => (browse(&folder).await?, None),
         (None, None) => {
             return Err(FilesError::BadPath("give a folder or a selection".to_owned()).into());
         }
@@ -592,11 +603,10 @@ pub(crate) async fn select_for_zip(
     _signed: Signed,
     Json(body): Json<NewSelection>,
 ) -> ApiResult<Json<SelectionMade>> {
-    let paths = body
-        .paths
-        .iter()
-        .map(|asked| path(asked))
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut paths = Vec::new();
+    for asked in &body.paths {
+        paths.push(browse(asked).await?);
+    }
     let id = app.files.select(&paths)?;
     Ok(Json(SelectionMade { id }))
 }

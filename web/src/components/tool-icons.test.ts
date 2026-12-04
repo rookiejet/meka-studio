@@ -73,6 +73,11 @@ it('gives every built-in tool a specific icon', () => {
   expect(icon('session_search')).toBe(MessageSquare);
 });
 
+it('gives a subshell command the same command icon as a shell command', () => {
+  expect(icon('subshell_execute')).toBe(SquareTerminal);
+  expect(icon('subshell_execute')).toBe(icon('shell_execute'));
+});
+
 it('marks MCP server tools and falls back for tools it does not know', () => {
   expect(icon('mcp__github__search_issues')).toBe(Plug);
   for (const name of ['unknown_tool', 'tools', 'agent', 'constructor', 'toString_x', '__proto__'])
