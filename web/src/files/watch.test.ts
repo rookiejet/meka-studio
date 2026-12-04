@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import type { Follow } from '../api/feed-channel';
-import { FolderWatcher } from './watch';
+import { FolderWatcher, watchedFolders } from './watch';
 
 /** A stream that sends what it is given, until it is ended or aborted. */
 function stream(signal?: AbortSignal) {
@@ -207,4 +207,22 @@ it('follows the first folders it may, without opening again for those past them'
   expect(opened).toHaveLength(1);
   expect(opened[0]!.signal.aborted).toBe(false);
   expect(past).not.toHaveBeenCalled();
+});
+
+it('follows the folders of this machine alone, leaving a WSL share to be refreshed by hand', () => {
+  expect(
+    watchedFolders([
+      'C:\\src\\meka-studio',
+      '/srv/build',
+      '\\\\wsl.localhost\\Ubuntu 24.04\\home\\dev\\Build Tools',
+      '\\\\wsl$\\VoidLinux-glibc\\root',
+      '\\\\wsl.localhost\\UBUNTU\\Home\\a ',
+      '\\\\fileserver\\share\\docs',
+    ]),
+  ).toEqual(['C:\\src\\meka-studio', '/srv/build', '\\\\fileserver\\share\\docs']);
+});
+
+it('keeps the folders of this machine exactly as they are written', () => {
+  const paths = ['C:\\Src\\Meka Studio', '/srv/Build', '\\\\fileserver\\share\\Docs '];
+  expect(watchedFolders(paths)).toEqual(paths);
 });

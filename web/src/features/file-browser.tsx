@@ -54,11 +54,12 @@ import { copyText } from '../components/clipboard';
 import { scrollRegion } from '../components/scrolling';
 import { useOverlayPadding } from '../components/visual-viewport';
 import { useMediaQuery } from '../components/media-query';
-import { Drives, PathTrail } from '../components/path-trail';
+import { PathTrail } from '../components/path-trail';
 import type { Gateway } from '../api/gateway';
 import {
   basename,
   formatSize,
+  isWslPath,
   join,
   movedTo,
   parent,
@@ -70,7 +71,7 @@ import {
 import { pending, Uploads, type UploadBatch, type UploadItem } from '../files/uploader';
 import { droppedItems, pickedFolder, readDropped } from '../files/dropped';
 import { editorStore } from '../editor/use-editor';
-import { useFolderWatches } from '../files/watch';
+import { useFolderWatches, watchedFolders } from '../files/watch';
 import { GIT_STATUS, gitMarks, stronger, type GitMark } from '../files/git';
 import {
   entryRows,
@@ -86,6 +87,7 @@ import { DRAGGED_PATHS, FileTree, type Choosing } from './file-tree';
 import { treeMeasures } from './file-tree-measures';
 import { Branch } from './git-branch';
 import { useGitRefresh } from './git-status';
+import { RootsMenu } from './roots-menu';
 import { useDarkTheme } from '../components/theme';
 import { fileIconName, folderIconName, iconUrl } from '../files/icons';
 
@@ -293,6 +295,10 @@ export function FileBrowser({
   const batches = useSyncExternalStore(store.subscribe, store.getSnapshot);
   // The server says where a path typed as `~/x` or with `..` is.
   const folder = listing.data?.path ?? root;
+  // Everything shown is within the folder shown. A WSL distribution's share is looked at alone:
+  // nothing is written to it, no shell or git runs there, and what it holds is listed again only
+  // when it is refreshed by hand.
+  const wsl = isWslPath(folder);
   // Only a folder that listed is kept, so a mistyped path is not where Files opens next.
   const listed = listing.data?.path;
   /** Opens the folders from the one shown down to `dir`, which is inside it. */
@@ -358,8 +364,9 @@ export function FileBrowser({
     const listed = listings.get(path);
     return listed && 'entries' in listed ? (listed.repo ?? undefined) : undefined;
   }
-  // Each repository the folders shown are in says how it stands.
-  const repos = [...new Set(folders.map(repoOf).filter((repo) => repo !== undefined))];
+  // Each repository the folders shown are in says how it stands. None stands within a WSL
+  // distribution's share, where no git runs and none is looked for.
+  const repos = wsl ? [] : [...new Set(folders.map(repoOf).filter((repo) => repo !== undefined))];
   const statuses = useGatewayAll<GitStatus>(
     GIT_STATUS,
     repos.map((repo) => ({ repo })),
@@ -377,7 +384,7 @@ export function FileBrowser({
     if (gitDir) gitFolders.set(gitDir, repo);
   });
   const refreshGit = useGitRefresh(place);
-  useFolderWatches([...folders, ...gitFolders.keys()], (path) => {
+  useFolderWatches(watchedFolders([...folders, ...gitFolders.keys()]), (path) => {
     const repo = gitFolders.get(path);
     if (repo !== undefined) refreshGit(repo);
     if (!folders.includes(path)) return;
@@ -492,6 +499,7 @@ export function FileBrowser({
   const actions = useSelectionActions({
     shown: shownEntries,
     selected: selected.map((row) => ({ path: row.path, entry: row.entry })),
+    wsl,
     onDone: (left) =>
       setChosen(left.length ? { paths: new Set(left), anchor: left[0], held: true } : nothing),
     onChanged: refresh,
@@ -562,15 +570,19 @@ export function FileBrowser({
   const barred = selected.length > 1 || held;
   const rootItems = ({ Item, Separator }: MenuParts) => (
     <>
-      <Item className="menu-item" onSelect={() => startCreating(false)}>
-        <FilePlus size={14} />
-        New file
-      </Item>
-      <Item className="menu-item" onSelect={() => startCreating(true)}>
-        <FolderPlus size={14} />
-        New folder
-      </Item>
-      <Separator className="menu-separator" />
+      {!wsl && (
+        <>
+          <Item className="menu-item" onSelect={() => startCreating(false)}>
+            <FilePlus size={14} />
+            New file
+          </Item>
+          <Item className="menu-item" onSelect={() => startCreating(true)}>
+            <FolderPlus size={14} />
+            New folder
+          </Item>
+          <Separator className="menu-separator" />
+        </>
+      )}
       <FolderItems
         Item={Item}
         path={folder}
@@ -580,7 +592,7 @@ export function FileBrowser({
   );
   return (
     <div className="file-browser">
-      <PathBar path={folder} onGo={go} />
+      <PathBar path={folder} start={start} onGo={go} />
       {barred ? (
         <SelectionBar
           actions={actions}
@@ -599,33 +611,39 @@ export function FileBrowser({
         />
       ) : (
         <div className="file-toolbar" role="toolbar" aria-label="Files">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="New file"
-            title="New file"
-            onClick={() => startCreating(false)}
-          >
-            <FilePlus size={16} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="New folder"
-            title="New folder"
-            onClick={() => startCreating(true)}
-          >
-            <FolderPlus size={16} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Upload files"
-            title="Upload files"
-            onClick={() => input.current?.click()}
-          >
-            <Upload size={16} />
-          </Button>
+          {!wsl && (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="New file"
+              title="New file"
+              onClick={() => startCreating(false)}
+            >
+              <FilePlus size={16} />
+            </Button>
+          )}
+          {!wsl && (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="New folder"
+              title="New folder"
+              onClick={() => startCreating(true)}
+            >
+              <FolderPlus size={16} />
+            </Button>
+          )}
+          {!wsl && (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Upload files"
+              title="Upload files"
+              onClick={() => input.current?.click()}
+            >
+              <Upload size={16} />
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon"
@@ -636,6 +654,18 @@ export function FileBrowser({
           >
             <ChevronsDownUp size={16} />
           </Button>
+          {wsl && (
+            // Nothing follows a WSL share for changes: it is listed again here, by hand.
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Refresh"
+              title="Refresh"
+              onClick={refresh}
+            >
+              <RefreshCw size={16} />
+            </Button>
+          )}
           <FolderMenu
             path={folder}
             home={homeFolder}
@@ -647,7 +677,7 @@ export function FileBrowser({
             onToggleHidden={() => setHidden(!hidden)}
             onRefresh={refresh}
           />
-          {rootStatus && <Branch status={rootStatus} />}
+          {rootStatus && !wsl && <Branch status={rootStatus} />}
         </div>
       )}
       <input
@@ -716,8 +746,13 @@ export function FileBrowser({
           }
           onFocus={setFocused}
           onToggle={toggle}
-          onOpen={(row, how) => workspace?.openFile(row.path, how)}
+          onOpen={(row, how) =>
+            // A WSL distribution's share is looked at: its files open as the text preview, to
+            // look at, never to keep and edit. Native files open as they always have.
+            workspace?.openFile(row.path, isWslPath(row.path) ? { ...how, preview: true } : how)
+          }
           onStartRename={(path) => {
+            if (wsl) return;
             setCreating(undefined);
             setRenaming(path);
           }}
@@ -731,25 +766,28 @@ export function FileBrowser({
             setCreating(undefined);
             action.reset();
           }}
-          onDelete={actions.remove}
+          onDelete={(paths) => actions.remove?.(paths)}
           onRetry={refetch}
           onDragPaths={(paths) => {
             dragged.current = paths;
           }}
           onDropTarget={(into) => {
+            if (wsl) return;
             // Entries are not dropped into themselves, nor where they are.
             const paths = dragged.current;
             if (into && paths?.some((path) => within(into, path) || parent(path) === into))
               setDropTarget(undefined);
             else setDropTarget(into);
           }}
-          onDrop={(into, event) => void drop(into, event)}
+          onDrop={(into, event) => {
+            if (!wsl) void drop(into, event);
+          }}
           empty={
             <p className="muted small empty-folder">
               {listing.data?.entries.length
                 ? 'Only hidden files are here.'
                 : 'This folder is empty.'}
-              {!coarse && ' Drop files or folders here to upload them.'}
+              {!coarse && !wsl && ' Drop files or folders here to upload them.'}
             </p>
           }
         />
@@ -760,10 +798,20 @@ export function FileBrowser({
 }
 
 /**
- * The folder shown, as names to go back up to; clicked beside them, or with its pencil, it takes
- * a path to type: absolute, or from home with `~`.
+ * The folder shown, as names to go back up to; the roots menu beside them shows another root
+ * folder, and the session's folder returns from a WSL distribution's share. Clicked beside the
+ * names, or with its pencil, it takes a path to type: absolute, or from home with `~`.
  */
-function PathBar({ path, onGo }: { path: string; onGo: (path: string) => void }) {
+function PathBar({
+  path,
+  start,
+  onGo,
+}: {
+  path: string;
+  /** The session's working directory, where the browser starts and returns to. */
+  start: string;
+  onGo: (path: string) => void;
+}) {
   const [editing, setEditing] = useState<string>();
   const isEditing = editing !== undefined;
   const field = useRef<HTMLInputElement>(null);
@@ -809,7 +857,18 @@ function PathBar({ path, onGo }: { path: string; onGo: (path: string) => void })
     );
   return (
     <div className="path-bar">
-      <Drives path={path} onGo={onGo} />
+      <RootsMenu path={path} onGo={onGo} />
+      {isWslPath(path) && (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Session directory"
+          title={`Go to the session directory, ${start}`}
+          onClick={() => onGo(start)}
+        >
+          <LocateFixed size={14} />
+        </Button>
+      )}
       <PathTrail path={path} onGo={onGo} onBlankClick={() => setEditing(path)} />
       <Button
         ref={pencil}
@@ -855,6 +914,7 @@ type SelectionActions = ReturnType<typeof useSelectionActions>;
 function useSelectionActions({
   shown,
   selected,
+  wsl,
   onDone,
   onChanged,
   onShowFrom,
@@ -863,6 +923,8 @@ function useSelectionActions({
   /** Every entry the tree shows, which menus and keys may act on before it is chosen. */
   shown: readonly { path: string; entry: Entry }[];
   selected: readonly { path: string; entry: Entry }[];
+  /** Whether what is chosen is within a WSL distribution's share, which is only looked at. */
+  wsl: boolean;
   /** Called once an action changing them is done, with the paths it failed on. */
   onDone: (left: string[]) => void;
   onChanged: () => void;
@@ -925,6 +987,10 @@ function useSelectionActions({
   }
   const downloadLabel = (items: readonly { entry: Entry }[]) =>
     items.length === 1 && !isFolder(items[0]!.entry) ? 'Download' : 'Download as zip';
+  /** Whether `items` may come down from what is shown: a WSL share makes no archives, though a
+   * lone file still comes down as it is. */
+  const downloadable = (items: readonly { entry: Entry }[]) =>
+    !wsl || (items.length === 1 && !isFolder(items[0]!.entry));
   /** Those of `items` not within another of them, which goes with it. */
   const outer = (items: readonly { path: string; entry: Entry }[]) => {
     const paths = outermost(items.map((item) => item.path));
@@ -948,10 +1014,12 @@ function useSelectionActions({
     count: count(selected),
     busy: action.busy,
     mention: workspace ? () => mention(all) : undefined,
-    download: { label: downloadLabel(selected), start: () => download(selected) },
-    move: () => move(selected),
+    download: downloadable(selected)
+      ? { label: downloadLabel(selected), start: () => download(selected) }
+      : undefined,
+    move: wsl ? undefined : () => move(selected),
     copyPaths: () => copyPaths(all),
-    remove: (paths: readonly string[] = all) => remove(of(paths)),
+    remove: wsl ? undefined : (paths: readonly string[] = all) => remove(of(paths)),
     /** The menu for the entries `paths`, as their "…" button or a right click on them shows it. */
     items: (paths: readonly string[], { Item, Separator }: MenuParts) => {
       const items = of(paths);
@@ -971,7 +1039,7 @@ function useSelectionActions({
               Mention in message
             </Item>
           )}
-          {single && workspace?.openTerminal && (
+          {single && workspace?.openTerminal && !wsl && (
             <Item
               className="menu-item"
               onSelect={() =>
@@ -982,29 +1050,37 @@ function useSelectionActions({
               Open terminal here
             </Item>
           )}
-          <Item className="menu-item" onSelect={() => download(items)}>
-            <Download size={14} />
-            {downloadLabel(items)}
-          </Item>
-          {single && (
+          {downloadable(items) && (
+            <Item className="menu-item" onSelect={() => download(items)}>
+              <Download size={14} />
+              {downloadLabel(items)}
+            </Item>
+          )}
+          {single && !wsl && (
             <Item className="menu-item" onSelect={() => onRename(single.path)}>
               <Pencil size={14} />
               Rename
             </Item>
           )}
-          <Item className="menu-item" onSelect={() => move(items)}>
-            <FolderInput size={14} />
-            Move to…
-          </Item>
+          {!wsl && (
+            <Item className="menu-item" onSelect={() => move(items)}>
+              <FolderInput size={14} />
+              Move to…
+            </Item>
+          )}
           <Item className="menu-item" onSelect={() => copyPaths(paths)}>
             <Copy size={14} />
             {single ? 'Copy path' : 'Copy paths'}
           </Item>
-          <Separator className="menu-separator" />
-          <Item className="menu-item danger" onSelect={() => remove(items)}>
-            <Trash2 size={14} />
-            Delete
-          </Item>
+          {!wsl && (
+            <>
+              <Separator className="menu-separator" />
+              <Item className="menu-item danger" onSelect={() => remove(items)}>
+                <Trash2 size={14} />
+                Delete
+              </Item>
+            </>
+          )}
         </>
       );
     },
@@ -1131,26 +1207,30 @@ function SelectionBar({
           <AtSign size={16} />
         </Button>
       )}
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={actions.download.label}
-        title={actions.download.label}
-        disabled={actions.busy}
-        onClick={actions.download.start}
-      >
-        <Download size={16} />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label="Delete"
-        title="Delete"
-        disabled={actions.busy}
-        onClick={() => actions.remove()}
-      >
-        <Trash2 size={16} />
-      </Button>
+      {actions.download && (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={actions.download.label}
+          title={actions.download.label}
+          disabled={actions.busy}
+          onClick={actions.download.start}
+        >
+          <Download size={16} />
+        </Button>
+      )}
+      {actions.remove && (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Delete"
+          title="Delete"
+          disabled={actions.busy}
+          onClick={() => actions.remove?.()}
+        >
+          <Trash2 size={16} />
+        </Button>
+      )}
       <DropdownMenu.Root modal={false}>
         <DropdownMenu.Trigger asChild>
           <Button variant="ghost" size="icon" aria-label="More for the selected" title="More">
@@ -1164,10 +1244,12 @@ function SelectionBar({
             sideOffset={4}
             collisionPadding={collisionPadding}
           >
-            <DropdownMenu.Item className="menu-item" onSelect={actions.move}>
-              <FolderInput size={14} />
-              Move to…
-            </DropdownMenu.Item>
+            {actions.move && (
+              <DropdownMenu.Item className="menu-item" onSelect={actions.move}>
+                <FolderInput size={14} />
+                Move to…
+              </DropdownMenu.Item>
+            )}
             <DropdownMenu.Item className="menu-item" onSelect={actions.copyPaths}>
               <Copy size={14} />
               Copy paths
@@ -1201,6 +1283,7 @@ function FolderItems({
 }) {
   const navigation = useSessionNavigation();
   const workspace = useWorkspace();
+  const wsl = isWslPath(path);
   return (
     <>
       {workspace && (
@@ -1216,24 +1299,26 @@ function FolderItems({
         <MessageSquarePlus size={14} />
         New session here
       </Item>
-      {workspace?.openTerminal && (
+      {workspace?.openTerminal && !wsl && (
         <Item className="menu-item" onSelect={() => workspace.openTerminal?.(path)}>
           <SquareTerminal size={14} />
           Open terminal here
         </Item>
       )}
-      {onUploadFolder && (
+      {onUploadFolder && !wsl && (
         <Item className="menu-item" onSelect={onUploadFolder}>
           <Upload size={14} />
           Upload folder
         </Item>
       )}
-      <Item className="menu-item" asChild>
-        <a href={zipUrl(path)} download>
-          <Download size={14} />
-          Download as zip
-        </a>
-      </Item>
+      {!wsl && (
+        <Item className="menu-item" asChild>
+          <a href={zipUrl(path)} download>
+            <Download size={14} />
+            Download as zip
+          </a>
+        </Item>
+      )}
       <Item className="menu-item" onSelect={() => void copyText(path)}>
         <Copy size={14} />
         Copy path
@@ -1266,6 +1351,9 @@ function FolderMenu({
   onRefresh: () => void;
 }) {
   const collisionPadding = useOverlayPadding();
+  // A WSL distribution's share has no home here: its own is not known to this server, and the
+  // host's is another folder entirely, so no home shortcut shows for it.
+  const wsl = isWslPath(path);
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild>
@@ -1280,15 +1368,17 @@ function FolderMenu({
           sideOffset={4}
           collisionPadding={collisionPadding}
         >
-          <DropdownMenu.Item
-            className="menu-item"
-            disabled={path === home}
-            title={home ? `Go to the home folder, ${home}` : undefined}
-            onSelect={() => onGo('~')}
-          >
-            <House size={14} />
-            Home folder
-          </DropdownMenu.Item>
+          {!wsl && (
+            <DropdownMenu.Item
+              className="menu-item"
+              disabled={path === home}
+              title={home ? `Go to the home folder, ${home}` : undefined}
+              onSelect={() => onGo('~')}
+            >
+              <House size={14} />
+              Home folder
+            </DropdownMenu.Item>
+          )}
           <DropdownMenu.Item
             className="menu-item"
             disabled={path === startFolder}

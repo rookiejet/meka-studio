@@ -122,6 +122,7 @@ Copy [`config/meka-studio.toml`](../config/meka-studio.toml) to `~/.config/meka-
 - `public_origin`: the address you open Meka Studio at, such as `https://meka.example.com`. Passkeys work only on this hostname, so use the same name at home and away (see [one hostname](#one-hostname)).
 - `meka.url`: Meka's loopback address.
 - `meka.token_file`: the token file from step 2, which Meka Studio reads again every minute and whenever Meka refuses the token, so changing it needs no restart. Or write the token itself as `meka.token`; Meka Studio then warns unless only its owner can read the config.
+- `meka.shared_filesystem` (optional, default off): set it true only when Meka Studio and Meka run on the same Windows machine and so see one filesystem. The working directory picker then offers the WSL distribution Meka advertises, where Studio can list its share; without it — and outside the desktop app, which knows its sidecar — a WSL directory is typed whole, for Meka to validate. Meka Studio's own Files browses a distribution's share read-only either way.
 - `push.subject`: a `mailto:` or `https:` address push services can reach you at. Apple refuses anything else. Without it, push notifications are off.
 
 Check it:

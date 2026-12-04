@@ -14,6 +14,14 @@ it('shows the command or path without including unrelated arguments', () => {
   );
 });
 
+it('shows a subshell call by its command, and its handle work by the handle', () => {
+  expect(toolSummary('subshell_execute', { handle: 'shell-1', command: 'cargo test' })).toBe(
+    'cargo test',
+  );
+  for (const name of ['subshell_open', 'subshell_close', 'subshell_export'])
+    expect(toolSummary(name, { handle: 'shell-1', command: 'not what it shows' })).toBe('shell-1');
+});
+
 it('uses the server summary for live calls, including unknown tools and empty labels', () => {
   expect(toolSummary('shell_execute', { command: 'raw command' }, 'Resolved command')).toBe(
     'Resolved command',

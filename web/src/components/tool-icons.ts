@@ -46,6 +46,7 @@ export const toolIcons: Readonly<Record<string, LucideIcon>> = {
   session_: MessageSquare,
   shell_execute: SquareTerminal,
   skill_: Sparkles,
+  subshell_execute: SquareTerminal,
   task_: Activity,
   tool_: Wrench,
   web_fetch: Globe,

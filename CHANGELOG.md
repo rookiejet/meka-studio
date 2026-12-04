@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Breaking:** `GET /api/files/roots` answers an object: typed roots, WSL shares among them.
+- Files browses a WSL distribution's share read-only, if found; writes stay native.
+- The directory picker offers Meka's advertised WSL distribution, where the filesystem is shared.
+- The Tools tab lists a tool's command routes — selector, alias, and what each requires.
+- The desktop app builds against a local Meka: `MEKA_BINARY=<path> just desktop`.
+
+### Changed
+
+- Subshell work reads like shell work: `subshell_execute` is a command; handles summarize.
+- The web app builds on Node 24 through 26; CI stays on 24.
+
+### Fixed
+
+- Building the web app on Windows: compression read its folder as a URL pathname.
+- Writes and archives into a WSL share are refused on the server, not only in the interface.
+- A listing goes on past an entry whose metadata cannot be read, leaving it out whole.
+- A browse into an uninstalled distribution answers as a location that is not there.
+
 ## [0.51.1] - 2026-12-08
 
 ### Changed

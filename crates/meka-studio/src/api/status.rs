@@ -20,6 +20,10 @@ pub(crate) struct Features {
     pub(crate) terminal: bool,
     /// Whether push notifications can be sent.
     pub(crate) push: bool,
+    /// Whether Studio and Meka are known to see one filesystem — the desktop app with its
+    /// sidecar, or a standalone deployment the operator has confirmed — which is what lets the
+    /// directory chooser offer a WSL distribution Studio lists as where a session will run.
+    pub(crate) shared_filesystem: bool,
 }
 
 /// How Meka Studio and Meka stand.
@@ -59,6 +63,7 @@ pub(crate) async fn status(
         features: Features {
             terminal: app.config.terminal.enabled,
             push: app.push.is_enabled(),
+            shared_filesystem: app.config.meka.shared_filesystem,
         },
     })
 }

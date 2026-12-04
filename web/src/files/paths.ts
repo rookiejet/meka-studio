@@ -6,6 +6,46 @@ export function isWindows(path: string): boolean {
   return /^[A-Za-z]:[\\/]/.test(path) || /^\\\\[^\\]/.test(path);
 }
 
+/** A WSL distribution's share, however the share is spelled. */
+const WSL_SHARE = /^(?:\\\\\?\\UNC\\|\\\\\.\\UNC\\|\\\\|\/\/)(wsl\.localhost|wsl\$)(?=[\\/]|$)/i;
+
+/** Whether `path` is within a WSL distribution's share. */
+export function isWslPath(path: string): boolean {
+  return WSL_SHARE.test(path);
+}
+
+/**
+ * `path` with its WSL share in the one spelling, `\\wsl.localhost\<distro>\…`, whatever alias it
+ * came by (`\\wsl$\…`, a verbatim `\\?\UNC\…`, or `/` separators). The distribution and the guest
+ * names keep their exact case, spelling and whitespace — they are case-sensitive and a name's
+ * spaces are its own — while `.` and `..` resolve as written and empty parts drop, as the server's
+ * own spelling does. A path that names no WSL share goes on as it came. The API answers in this
+ * form, and browser state keys on it.
+ */
+export function canonicalWsl(path: string): string {
+  const share = WSL_SHARE.exec(path);
+  if (!share) return path;
+  const names: string[] = [];
+  for (const name of path.slice(share[0].length).split(/[\\/]/)) {
+    if (!name || name === '.') continue;
+    if (name === '..') names.pop();
+    else names.push(name);
+  }
+  const prefix = '\\\\wsl.localhost';
+  return names.length ? `${prefix}\\${names.join('\\')}` : prefix;
+}
+
+/** Whether `path` is the root folder `root` names, however either is spelled. */
+export function isSameRoot(path: string, root: string): boolean {
+  const bare = (value: string) => canonicalWsl(value).replace(/[\\/]+$/, '');
+  return bare(path) === bare(root);
+}
+
+/** The root folder `path` is in, as the API spells a root. */
+export function rootOf(path: string): string {
+  return crumbs(canonicalWsl(path))[0]?.path ?? path;
+}
+
 /** Whether `path` is absolute. */
 export function isAbsolute(path: string): boolean {
   return path.startsWith('/') || isWindows(path);
