@@ -1,6 +1,10 @@
 name: CI
 
 on:
+  # A hand-run, so a branch can be checked without a push that changes it. GitHub offers the
+  # button once this file is on the default branch, and the branch it runs is chosen when it is
+  # started.
+  workflow_dispatch:
   push:
   pull_request:
 
