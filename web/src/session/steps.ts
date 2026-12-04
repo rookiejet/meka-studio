@@ -97,7 +97,7 @@ type Family = 'thinking' | 'note' | 'command' | 'read' | 'search' | 'fetch' | 'o
 
 function family(step: Step): Family {
   if (step.kind !== 'tool') return step.kind;
-  if (step.name === 'shell_execute') return 'command';
+  if (step.name === 'shell_execute' || step.name === 'subshell_execute') return 'command';
   if (step.name === 'file_read') return 'read';
   if (step.name === 'web_fetch') return 'fetch';
   if (step.name === 'file_find' || step.name.endsWith('_search')) return 'search';

@@ -25,6 +25,10 @@ token_file = "~/.config/meka-studio/meka-token"
 # The token itself, instead of token_file.
 #token = "<token>"
 
+# Whether Studio and Meka see one filesystem, on the same Windows machine. Only then does
+# the working directory picker offer the WSL distribution Meka advertises.
+#shared_filesystem = true
+
 [push]
 # A mailto: or https: contact for push services. Push is off without it.
 #subject = "mailto:you@example.com"

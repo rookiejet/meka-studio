@@ -41,6 +41,12 @@ struct RawMeka {
     url: String,
     token: Option<String>,
     token_file: Option<String>,
+    /// The operator's word that Studio and Meka see one filesystem, which is what lets the
+    /// directory chooser offer a WSL distribution Studio lists as where a session will run.
+    /// Desktop Studio takes the same fact from the app that launched its sidecar; a standalone
+    /// Studio without it offers the path entry alone, for Meka to validate.
+    #[serde(default)]
+    shared_filesystem: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -107,6 +113,11 @@ pub(crate) struct MekaConfig {
     pub(crate) url: Url,
     /// A Meka token with every scope, or where to read it.
     pub(crate) token: MekaToken,
+    /// Whether the operator has confirmed that Studio and Meka see one filesystem. The directory
+    /// chooser then offers a WSL distribution Studio can list as where a session will run;
+    /// without it (and outside the desktop app, which knows its sidecar) a WSL directory is
+    /// paste-only, for Meka to validate.
+    pub(crate) shared_filesystem: bool,
 }
 
 /// Where Meka's token comes from.
@@ -251,6 +262,7 @@ impl Config {
                         "give Meka's token as meka.token, or a file holding it as meka.token_file"
                     ),
                 },
+                shared_filesystem: raw.meka.shared_filesystem,
             },
             push_subject,
             terminal: TerminalConfig {
@@ -278,6 +290,7 @@ impl Config {
             meka: MekaConfig {
                 url: origin(meka_url.as_str(), "meka.url")?,
                 token: MekaToken::Inline(meka_token),
+                shared_filesystem: false,
             },
             push_subject: None,
             terminal: TerminalConfig {

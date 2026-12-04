@@ -1,6 +1,6 @@
 import type { Schema } from '../api/client';
 import type { Gateway } from '../api/gateway';
-import { isRoot, isWindows, within } from '../files/paths';
+import { canonicalWsl, isRoot, isWindows, within } from '../files/paths';
 import { compareNames, isFolder } from '../files/tree-model';
 
 type Entry = Gateway['Entry'];
@@ -103,4 +103,37 @@ export function fromHome(path: string, home: string | undefined): string {
   if (!home || isRoot(home)) return path;
   const base = home.replace(/[\\/]+$/, '');
   return within(path, base) ? `~${path.slice(base.length)}` : path;
+}
+
+/**
+ * Whether the chooser may offer a WSL distribution as where a session will run. The distro must
+ * be the one Meka advertises and Studio must be able to list its share — and Studio and Meka must
+ * be known to see one filesystem, which the desktop app knows of its sidecar and a standalone
+ * deployment has its operator confirm. A listing that happens to name the same distribution is
+ * not that knowledge; without it a WSL directory is paste-only, for Meka to validate.
+ */
+export function wslOffered({
+  advertised,
+  reachable,
+  shared,
+}: {
+  /** The distribution Meka's discovery names, if any. */
+  advertised: string | undefined;
+  /** Whether Studio lists that distribution's share among its roots. */
+  reachable: boolean;
+  /** Whether Studio and Meka are known to see one filesystem. */
+  shared: boolean;
+}): boolean {
+  return Boolean(advertised) && reachable && shared;
+}
+
+/**
+ * Where a POSIX path typed inside `root`, one WSL distribution's share, lands: the corresponding
+ * UNC path in the one spelling. `undefined` where it cannot be addressed — it is not absolute
+ * POSIX text, or it holds a character no path may.
+ */
+export function posixInRoot(root: string, posix: string): string | undefined {
+  if (!posix.startsWith('/')) return undefined;
+  if ([...posix].some((character) => character.charCodeAt(0) < 0x20)) return undefined;
+  return canonicalWsl(`${root}/${posix}`);
 }

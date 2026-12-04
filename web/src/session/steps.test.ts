@@ -58,4 +58,12 @@ describe('a run’s line', () => {
       failed: 1,
     });
   });
+
+  it('counts a subshell’s commands as commands', () => {
+    const tool = (name: string) => ({ kind: 'tool' as const, name, failed: false });
+    expect(describeRun([tool('shell_execute'), tool('subshell_execute')])).toEqual({
+      text: 'Ran 2 commands',
+      failed: 0,
+    });
+  });
 });

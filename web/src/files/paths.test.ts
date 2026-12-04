@@ -1,10 +1,12 @@
 import { expect, it } from 'vitest';
 import {
   basename,
+  canonicalWsl,
   crumbs,
   fileLink,
   formatSize,
   isRoot,
+  isWslPath,
   join,
   language,
   movedTo,
@@ -163,4 +165,47 @@ it('finds where a link points among Windows files', () => {
     lines: { line: 7 },
   });
   expect(fileLink('file:///C:/a.c', 'C:\\work')?.path).toBe('C:\\a.c');
+});
+
+it('tells a WSL share from any other path', () => {
+  for (const path of [
+    '\\\\wsl.localhost\\Ubuntu\\home',
+    '\\\\wsl$\\Ubuntu\\home',
+    '\\\\?\\UNC\\wsl.localhost\\Ubuntu\\home',
+    '\\\\?\\UNC\\wsl$\\Ubuntu\\home',
+    '//wsl.localhost/Ubuntu/home',
+    '\\\\wsl$\\Ubuntu',
+  ])
+    expect(isWslPath(path), path).toBe(true);
+  for (const path of [
+    'C:\\work',
+    '\\\\server\\share\\home',
+    '\\\\wsl.localhost.example.net\\Ubuntu\\home',
+    '\\\\example.net\\wsl$\\Ubuntu\\home',
+    '/home/dev',
+    '~/work',
+    '',
+  ])
+    expect(isWslPath(path), path).toBe(false);
+});
+
+it('puts every WSL alias in one spelling, keeping the guest names as written', () => {
+  for (const alias of [
+    '\\\\wsl.localhost\\Ubuntu 24.04\\home\\dev\\Build Tools\\Éxample',
+    '\\\\wsl$\\Ubuntu 24.04\\home\\dev\\Build Tools\\Éxample',
+    '\\\\?\\UNC\\wsl$\\Ubuntu 24.04\\home\\dev\\Build Tools\\Éxample',
+    '//wsl.localhost/Ubuntu 24.04/home/dev/Build Tools/Éxample',
+    '\\\\wsl$\\Ubuntu 24.04\\home\\\\dev\\.\\Build Tools\\Éxample\\',
+  ])
+    expect(canonicalWsl(alias), alias).toBe(
+      '\\\\wsl.localhost\\Ubuntu 24.04\\home\\dev\\Build Tools\\Éxample',
+    );
+  // The distribution and its names keep their case and spaces; a name's spaces are its own.
+  expect(canonicalWsl('\\\\wsl$\\UBUNTU\\Home\\A b\\c ')).toBe(
+    '\\\\wsl.localhost\\UBUNTU\\Home\\A b\\c ',
+  );
+  // Not a WSL share: on as it came.
+  expect(canonicalWsl('C:\\work\\a')).toBe('C:\\work\\a');
+  expect(canonicalWsl('\\\\server\\share\\a')).toBe('\\\\server\\share\\a');
+  expect(canonicalWsl('/home/dev')).toBe('/home/dev');
 });
