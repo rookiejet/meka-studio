@@ -1,6 +1,6 @@
 # API schema maintenance
 
-`meka-0.97.0.json` was captured from Meka `0.97.0`, commit `eb64b3e6ac279fb773b77ffb87f84530f8369590`, through `/v1/openapi.json` with `[serve].docs = true`, and carries the working-directory discovery fields this fork's Meka adds. The generated REST types are committed in `web/src/api/schema.d.ts`; runtime connections do not require schema access.
+`meka-0.97.2.json` was captured from this fork's Meka, which reports `0.97.2`, commit `a19470c827cfcf515b7948c860690c9bd4881f35`, through `/v1/openapi.json` with `[serve].docs = true`. The generated REST types are committed in `web/src/api/schema.d.ts`; runtime connections do not require schema access.
 
 Meka Studio requires Meka 0.97.0 or newer and refuses older servers when it connects. Compared with 0.68.0, the 0.70.0 and 0.71.0 APIs change these shapes the client used:
 
@@ -175,20 +175,26 @@ Meka Studio requires Meka 0.97.0 or newer and refuses older servers when it conn
 - `POST /compact` at `max_concurrent_turns` is a `429`, a `before` naming no turn on `GET /turns` a `404`, and a blank `name` on `PATCH /v1/profiles/{name}` a `422`. The client shows each as a refused request.
 - The export archive is format 32, and 0.97.0 brings an older archive forward on import.
 
-0.97.1 changes nothing in the HTTP API: its schema differs from 0.97.0's only in its version, so the baseline stays 0.97.0.
+0.97.1 changes nothing in the HTTP API: its schema differs from 0.97.0's only in its version.
 
 0.97.2 changes no shape either: its schema too differs from 0.97.0's only in its version. It no longer skips `schedule.fired` when a session takes a fire before the fire is announced. The desktop app comes with 0.97.2.
+
+The baseline is this fork's own Meka at 0.97.2. Against upstream 0.97.2 it adds the
+working-directory discovery fields and the command routes a tool offers, answers a task stop's
+`202` without a body, and takes request headers as written on accounts and profiles, naming them
+back as `header_keys`. The interface surfaces the discovery fields and the routes; the headers
+ride the generated types only, until Providers teaches them.
 
 `tool_call.completed` still carries `change`, the whole text a file, memory, or skill change left before and after, which can run to megabytes. The SSE parser therefore skips data past 2,000,000 characters and keeps the frame's id, so a reconnect cannot replay it. A skipped tool completion keeps its call, outcome, and correlation from the ends of its JSON, and other skipped events become a notice.
 
 The feed's 409 covers `session-not-loaded`: a token with only `sessions:r` does not load a session by attaching. The client then shows the saved conversation and retries the feed until the server loads the session. `POST /compact` runs as a turn on the feed, with `source: "compaction"` on `turn.started`; the client shows it as compacting and does not notify when it ends.
 
-Schema capture is a manual maintenance step. Choose a disposable Meka instance with `[serve].docs = true`, confirm its version, and download its schema. For a 0.97.0 instance listening on port 8081:
+Schema capture is a manual maintenance step. Choose a disposable Meka instance with `[serve].docs = true`, confirm its version, and download its schema. For this fork's Meka, which reports 0.97.2, listening on port 8081:
 
 ```sh
-curl --fail --silent --show-error http://127.0.0.1:8081/v1/openapi.json --output docs/api/meka-0.97.0.json
+curl --fail --silent --show-error http://127.0.0.1:8081/v1/openapi.json --output docs/api/meka-0.97.2.json
 cd web
-npx prettier --write ../docs/api/meka-0.97.0.json
+npx prettier --write ../docs/api/meka-0.97.2.json
 npm run api:generate
 ```
 

@@ -1229,7 +1229,7 @@ export interface components {
     /**
      * @description One command route `shell_execute` offers, as the configuration states it: the selector a call
      *     names and the alias it is configured under, with what a call through it requires. No
-     *     credentials, no addresses, and nothing inferred about whether a target answers.
+     *     credentials, no addresses, and nothing inferred about whether the target answers.
      */
     CommandRouteView: {
       /**
@@ -1237,14 +1237,11 @@ export interface components {
        *     `[shell.ssh]`.
        */
       alias: string;
-      /**
-       * @description The network setting a call through this route requires: `host` for the SSH transport,
-       *     which dials the target's address itself. Omitted where any setting serves.
-       */
+      /** @description The network setting a call through this route requires; omitted where any setting serves. */
       required_network?: string;
       /**
-       * @description The least permission a call through this route takes: `read` for the managed WSL route,
-       *     which confines itself; `unrestricted` for the SSH transport.
+       * @description The least permission a call through this route takes: `read` for a self-confining route,
+       *     `unrestricted` for the SSH transport.
        */
       required_permission: string;
       /** @description The selector a call names on `shell_execute`: `wsl`, or `ssh` with its `target` value. */
@@ -3014,21 +3011,6 @@ export interface components {
       /** @description The provider's own word for it, as sent. */
       word?: string | null;
     };
-    /**
-     * @description What `DELETE /v1/tasks/{task_id}` answers when the stop did not reach a live owner in this
-     *     process: a recorded request is pending intent, not an outcome, and the row's own work or the
-     *     owner-loss sweep is what will say how it ended.
-     */
-    TaskStopAccepted: {
-      /** @description What the caller should expect next. */
-      detail: string;
-      /** @description Whether a durable stop request is recorded for its row. */
-      recorded: boolean;
-      /** @description Whether a live owner was signaled. Always false here: a signaled stop is answered `204`. */
-      signaled: boolean;
-      /** @description The task the stop was requested for. */
-      task_id: string;
-    };
     ToolResultContentView:
       | {
           text: string;
@@ -3080,8 +3062,8 @@ export interface components {
       /** @description Permission level this tool needs: `none`, `read`, `workspace` or `unrestricted`. */
       required_permission: string;
       /**
-       * @description The command routes this tool offers, when it has any: `shell_execute` naming what a call
-       *     may route through. Omitted on every other tool, and on a `shell_execute` with no route.
+       * @description The command routes this tool offers, when it has any. Omitted on every other tool and on a
+       *     `shell_execute` with no configured route.
        */
       routes?: components['schemas']['CommandRouteView'][] | null;
     };
@@ -3228,10 +3210,7 @@ export interface components {
       /** Format: int64 */
       output_tokens: number;
     };
-    /**
-     * @description The managed execution targets a session's working directory can be admitted through. One arm
-     *     per managed target; a server with none omits the whole map.
-     */
+    /** @description The managed execution targets a session's working directory can be admitted through. */
     WorkingDirectoryTargets: {
       wsl?: components['schemas']['WslDirectoryTarget'] | null;
     };
@@ -3307,9 +3286,8 @@ export interface components {
       priority?: number | null;
     };
     /**
-     * @description The managed WSL target: a working directory is admitted only inside `distribution`, and only
-     *     when the whole managed target is enabled (`[shell.wsl]`, the sandbox, and a served process's
-     *     `[serve].command_targets`).
+     * @description A working directory is admitted only inside this WSL distribution, and only when the whole
+     *     managed target is enabled.
      */
     WslDirectoryTarget: {
       distribution: string;
@@ -8679,9 +8657,7 @@ export interface operations {
         headers: {
           [name: string]: unknown;
         };
-        content: {
-          'application/json': components['schemas']['TaskStopAccepted'];
-        };
+        content?: never;
       };
       /** @description The stop reached the work's owner in this process, or the task had already ended */
       204: {
