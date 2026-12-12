@@ -4,6 +4,9 @@
 # The suffix of an executable here.
 exe := if os() == "windows" { ".exe" } else { "" }
 
+# A Meka built locally, to build the desktop app with in place of the release meka.json pins.
+meka_binary := env_var_or_default("MEKA_BINARY", "")
+
 # List recipes.
 default:
     @just --list
@@ -22,9 +25,14 @@ build: web
 build-static: web
     cargo build --release --locked --target x86_64-unknown-linux-musl -p meka-studio
 
-# Fetch the Meka the desktop app is built with into crates/meka-studio-desktop/binaries.
+# Fetch the Meka the desktop app is built with into crates/meka-studio-desktop/binaries, or copy
+# the one MEKA_BINARY names, which must be an executable Meka for this host.
 desktop-meka:
-    python3 crates/meka-studio-desktop/fetch-meka.py "$(rustc -vV | sed -n 's/^host: //p')"
+    if [ -n "{{ meka_binary }}" ]; then \
+      test -f "{{ meka_binary }}" || { echo "MEKA_BINARY={{ meka_binary }} is not a file" >&2; exit 1; }; \
+      test -x "{{ meka_binary }}" || { echo "MEKA_BINARY={{ meka_binary }} is not executable" >&2; exit 1; }; \
+      mkdir -p crates/meka-studio-desktop/binaries && cp "{{ meka_binary }}" crates/meka-studio-desktop/binaries/meka{{ exe }}; \
+    else python3 crates/meka-studio-desktop/fetch-meka.py "$(rustc -vV | sed -n 's/^host: //p')"; fi
 
 # Run the desktop app from source, with the Meka it is built with beside it.
 desktop: web desktop-meka
