@@ -1,6 +1,6 @@
 # API schema maintenance
 
-`meka-0.98.0.json` was captured from Meka `0.98.0`, commit `1ecc0d45d581b9731ae266d953cbd7bc3122e3c5`, through `/v1/openapi.json` with `[serve].docs = true`. The generated REST types are committed in `web/src/api/schema.d.ts`; runtime connections do not require schema access.
+`meka-0.98.0.json` was captured from this fork's Meka, which reports `0.98.0`, commit `f14a15964db10f23455385b64434383e60098f2b`, through `/v1/openapi.json` with `[serve].docs = true`. The generated REST types are committed in `web/src/api/schema.d.ts`; runtime connections do not require schema access.
 
 Meka Studio requires Meka 0.98.0 or newer and refuses older servers when it connects. Compared with 0.68.0, the 0.70.0 and 0.71.0 APIs change these shapes the client used:
 
@@ -175,13 +175,13 @@ Meka Studio requires Meka 0.98.0 or newer and refuses older servers when it conn
 - `POST /compact` at `max_concurrent_turns` is a `429`, a `before` naming no turn on `GET /turns` a `404`, and a blank `name` on `PATCH /v1/profiles/{name}` a `422`. The client shows each as a refused request.
 - The export archive is format 32, and 0.97.0 brings an older archive forward on import.
 
-0.97.1 changes nothing in the HTTP API: its schema differs from 0.97.0's only in its version, so the baseline stays 0.97.0.
+0.97.1 changes nothing in the HTTP API: its schema differs from 0.97.0's only in its version.
 
 0.97.2 changes no shape either: its schema too differs from 0.97.0's only in its version. It no longer skips `schedule.fired` when a session takes a fire before the fire is announced.
 
 0.97.3 changes nothing in the HTTP API.
 
-0.98.0 changes no shape: its schema differs from 0.97.0's only in its version and descriptions. It takes these, which the Providers page offers, and the client therefore requires it:
+0.98.0 changes no shape: its schema differs from 0.97.0's only in its version and descriptions. It takes these, which the Providers page offers, and the client therefore requires it. The baseline is this fork's own Meka at 0.98.0. Against upstream 0.98.0 it adds the working-directory discovery fields, the command routes a tool offers and the headers a session may reach SSH targets through, answers a task stop's `202` without a body, and takes request headers as written on accounts and profiles, naming them back as `header_keys`. The interface surfaces the discovery fields and the routes; the headers ride the generated types only, until Providers teaches them:
 
 - Two backends reach Gemini. `gemini-interactions` takes an API key, `reasoning_summary`, and `parameters`, whose sampling settings go inside `generation_config`. `google-ai-subscription` signs in through the browser, with a code to paste as Claude's does, and its profiles take neither `effort`, which the model id carries, nor `parameters`.
 - `deferred_tools` takes `indirect` too, and `openai-chat-completions` reads the key. `native` is a `422` on that backend and on `google-ai-subscription`, so the form leaves it out there. A profile and its fallbacks use `indirect` together or not at all; Meka refuses a change that would mix them, naming `config.toml` as the place to change a chain at once.
@@ -199,7 +199,7 @@ The desktop app comes with 0.98.0.
 
 The feed's 409 covers `session-not-loaded`: a token with only `sessions:r` does not load a session by attaching. The client then shows the saved conversation and retries the feed until the server loads the session. `POST /compact` runs as a turn on the feed, with `source: "compaction"` on `turn.started`; the client shows it as compacting and does not notify when it ends.
 
-Schema capture is a manual maintenance step. Choose a disposable Meka instance with `[serve].docs = true`, confirm its version, and download its schema. For a 0.98.0 instance listening on port 8081:
+Schema capture is a manual maintenance step. Choose a disposable Meka instance with `[serve].docs = true`, confirm its version, and download its schema. For this fork's Meka, which reports 0.98.0, listening on port 8081:
 
 ```sh
 curl --fail --silent --show-error http://127.0.0.1:8081/v1/openapi.json --output docs/api/meka-0.98.0.json

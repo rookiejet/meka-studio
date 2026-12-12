@@ -1,8 +1,8 @@
 # API support
 
-Meka Studio targets **Meka 0.98.0**, commit `1ecc0d45d581b9731ae266d953cbd7bc3122e3c5`, and refuses servers older than 0.98.0: the minimum and the verified versions are in `web/src/api/meka-versions.json`, which Meka Studio's server checks too. The interface reaches Meka through Meka Studio at `/meka/v1/…`, which adds a token with every scope. The table maps supported HTTP operations to the interface.
+Meka Studio targets this fork's Meka, which reports **0.98.0**, commit `f14a15964db10f23455385b64434383e60098f2b`, and refuses servers older than 0.98.0: the minimum and the verified versions are in `web/src/api/meka-versions.json`, which Meka Studio's server checks too. The interface reaches Meka through Meka Studio at `/meka/v1/…`, which adds a token with every scope. The table maps supported HTTP operations to the interface.
 
-See the [captured schema and generation instructions](api/README.md) for the wire contract and the [Meka HTTP API reference](https://github.com/k4yt3x/meka/blob/0.98.0/docs/book/src/usage/http-api.md) for server behavior.
+See the [captured schema and generation instructions](api/README.md) for the wire contract and the [Meka HTTP API reference](https://github.com/rookiejet/meka/blob/f14a15964db10f23455385b64434383e60098f2b/docs/book/src/usage/http-api.md) for server behavior.
 
 | Method | Endpoint                                   | Interface support                                                                        |
 | ------ | ------------------------------------------ | ---------------------------------------------------------------------------------------- |

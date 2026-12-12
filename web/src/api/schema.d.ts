@@ -1229,7 +1229,7 @@ export interface components {
     /**
      * @description One command route `shell_execute` offers, as the configuration states it: the selector a call
      *     names and the alias it is configured under, with what a call through it requires. No
-     *     credentials, no addresses, and nothing inferred about whether a target answers.
+     *     credentials, no addresses, and nothing inferred about whether the target answers.
      */
     CommandRouteView: {
       /**
@@ -1237,14 +1237,11 @@ export interface components {
        *     `[shell.ssh]`.
        */
       alias: string;
-      /**
-       * @description The network setting a call through this route requires: `host` for the SSH transport,
-       *     which dials the target's address itself. Omitted where any setting serves.
-       */
+      /** @description The network setting a call through this route requires; omitted where any setting serves. */
       required_network?: string;
       /**
-       * @description The least permission a call through this route takes: `read` for the managed WSL route,
-       *     which confines itself; `unrestricted` for the SSH transport.
+       * @description The least permission a call through this route takes: `read` for a self-confining route,
+       *     `unrestricted` for the SSH transport.
        */
       required_permission: string;
       /** @description The selector a call names on `shell_execute`: `wsl`, or `ssh` with its `target` value. */
@@ -1585,20 +1582,25 @@ export interface components {
       backend: string;
       /** @description The API base URL; omitted, the backend's own applies. */
       base_url?: string | null;
+      /**
+       * @description Whether budgeted past reasoning is dropped, read by `anthropic-messages`; unset derives
+       *     it from the model name.
+       */
+      binding_drop_past_reasoning?: boolean | null;
       /** @description The OAuth client id, read by the subscription backends alone. */
       client_id?: string | null;
       /** @description Request headers sent as written, each a string value. */
       headers?: Record<string, unknown> | null;
-      /** @description Whether to send the interleaved-thinking beta, read by `anthropic-messages` alone. */
+      /** @description Whether to send the interleaved-thinking beta, read by `anthropic-messages`. */
       interleaved_thinking?: boolean | null;
       /** @description The longest tool name the endpoint takes, in bytes, read by the four API-key backends. */
       max_tool_name_bytes?: number | null;
       name: string;
       /** @description The OAuth token endpoint, read by the subscription backends alone. */
       oauth_token_url?: string | null;
-      /** @description Whether to send `prompt_cache_key`, read by `openai-responses` alone. */
+      /** @description Whether to send `prompt_cache_key`, read by `openai-responses`. */
       prompt_cache_key?: boolean | null;
-      /** @description Whether a streamed request asks for its usage, read by `openai-chat-completions` alone. */
+      /** @description Whether a streamed request asks for its usage, read by `openai-chat-completions`. */
       stream_usage?: boolean | null;
     };
     CreateGate: {
@@ -1702,6 +1704,12 @@ export interface components {
        *     `GET /v1/projects` lists them and `POST /v1/projects` adds one.
        */
       project?: string | null;
+      /**
+       * @description The shell the session runs its commands in: `host`, or `wsl` (the native Linux shell of the
+       *     default WSL distribution). Absent settles from the
+       *     working directory: a WSL directory takes `wsl`, any other the server's configured default.
+       */
+      shell?: string | null;
       /** @description Absolute path. Defaults to the server process's `current_dir` if omitted. */
       working_directory?: string | null;
     };
@@ -1962,6 +1970,13 @@ export interface components {
        *     collecting 403s.
        */
       scopes: string[];
+      /**
+       * @description The named SSH targets a session may reach through `shell_execute`'s `ssh` route, sorted.
+       *     Stated with [`Self::working_directory_targets`] and omitted with it, so a client tells a
+       *     name no session can reach from one no target is configured under before naming it. Names
+       *     only: no address or credential is stated.
+       */
+      ssh_targets?: string[] | null;
       version: string;
       working_directory_targets?: components['schemas']['WorkingDirectoryTargets'] | null;
     };
@@ -2369,6 +2384,11 @@ export interface components {
       referenced_by?: string[] | null;
       /** @description What the memory depends on: memory names, paths, URLs, external ids. */
       references: string[];
+      /**
+       * @description Where the fact applies: `windows`, `wsl:<distro>` or `ssh:<target>`. Omitted when the
+       *     memory is portable, which is how every memory predating the field reads.
+       */
+      scope?: string;
       /** @description Where the fact came from; empty when not recorded. */
       source: string;
       /** @description Lowercase labels for grouping and filtering. */
@@ -2514,6 +2534,11 @@ export interface components {
        *     now sees.
        */
       project?: string | null;
+      /**
+       * @description The shell the session runs its commands in: `host` or `wsl`. Absent → keep
+       *     current. A null value is not accepted: name the shell explicitly.
+       */
+      shell?: string | null;
       /**
        * @description The session's title, as every listing shows it. Empty clears it, so the session is labeled
        *     by its first words again. Absent → keep current. Does not move `updated_at`.
@@ -2934,6 +2959,11 @@ export interface components {
       /** @description The project the session is on; empty for none. */
       project: string;
       /**
+       * @description The shell the session runs its commands in (`host` or `wsl`). Always stated:
+       *     every row records one, with `host` the default for a row that recorded none.
+       */
+      shell: string;
+      /**
        * @description The title a user set, else the first user message's words, whitespace collapsed and cut to
        *     200 characters. Empty until either has happened.
        */
@@ -3014,21 +3044,6 @@ export interface components {
       /** @description The provider's own word for it, as sent. */
       word?: string | null;
     };
-    /**
-     * @description What `DELETE /v1/tasks/{task_id}` answers when the stop did not reach a live owner in this
-     *     process: a recorded request is pending intent, not an outcome, and the row's own work or the
-     *     owner-loss sweep is what will say how it ended.
-     */
-    TaskStopAccepted: {
-      /** @description What the caller should expect next. */
-      detail: string;
-      /** @description Whether a durable stop request is recorded for its row. */
-      recorded: boolean;
-      /** @description Whether a live owner was signaled. Always false here: a signaled stop is answered `204`. */
-      signaled: boolean;
-      /** @description The task the stop was requested for. */
-      task_id: string;
-    };
     ToolResultContentView:
       | {
           text: string;
@@ -3080,8 +3095,8 @@ export interface components {
       /** @description Permission level this tool needs: `none`, `read`, `workspace` or `unrestricted`. */
       required_permission: string;
       /**
-       * @description The command routes this tool offers, when it has any: `shell_execute` naming what a call
-       *     may route through. Omitted on every other tool, and on a `shell_execute` with no route.
+       * @description The command routes this tool offers, when it has any. Omitted on every other tool and on a
+       *     `shell_execute` with no configured route.
        */
       routes?: components['schemas']['CommandRouteView'][] | null;
     };
@@ -3228,10 +3243,7 @@ export interface components {
       /** Format: int64 */
       output_tokens: number;
     };
-    /**
-     * @description The managed execution targets a session's working directory can be admitted through. One arm
-     *     per managed target; a server with none omits the whole map.
-     */
+    /** @description The managed execution targets a session's working directory can be admitted through. */
     WorkingDirectoryTargets: {
       wsl?: components['schemas']['WslDirectoryTarget'] | null;
     };
@@ -3272,6 +3284,12 @@ export interface components {
        *     Omit to keep; send `[]` to clear.
        */
       references?: string[] | null;
+      /**
+       * @description Where the fact applies: `portable` (or `""`), `windows`, `wsl:<distro>` or
+       *     `ssh:<target>`. Omit to keep an existing memory's scope; send `""` to clear it to
+       *     portable.
+       */
+      scope?: string | null;
       /** @description Where the fact came from, one line. Omit to keep; send `""` to clear. */
       source?: string | null;
       /**
@@ -3307,12 +3325,12 @@ export interface components {
       priority?: number | null;
     };
     /**
-     * @description The managed WSL target: a working directory is admitted only inside `distribution`, and only
-     *     when the whole managed target is enabled (`[shell.wsl]`, the sandbox, and a served process's
-     *     `[serve].command_targets`).
+     * @description A working directory is admitted only inside one of these WSL distributions, and only when
+     *     the whole managed target is enabled. Each session runs in the distribution its own
+     *     directory names.
      */
     WslDirectoryTarget: {
-      distribution: string;
+      distributions: string[];
     };
   };
   responses: never;
@@ -8679,9 +8697,7 @@ export interface operations {
         headers: {
           [name: string]: unknown;
         };
-        content: {
-          'application/json': components['schemas']['TaskStopAccepted'];
-        };
+        content?: never;
       };
       /** @description The stop reached the work's owner in this process, or the task had already ended */
       204: {

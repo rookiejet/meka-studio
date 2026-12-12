@@ -4373,10 +4373,7 @@
         ],
         "responses": {
           "202": {
-            "description": "The stop is recorded but nothing here signaled the work; its row stays open",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/TaskStopAccepted" } }
-            }
+            "description": "The stop is recorded but nothing here signaled the work; its row stays open"
           },
           "204": {
             "description": "The stop reached the work's owner in this process, or the task had already ended"
@@ -4618,7 +4615,7 @@
       },
       "CommandRouteView": {
         "type": "object",
-        "description": "One command route `shell_execute` offers, as the configuration states it: the selector a call\nnames and the alias it is configured under, with what a call through it requires. No\ncredentials, no addresses, and nothing inferred about whether a target answers.",
+        "description": "One command route `shell_execute` offers, as the configuration states it: the selector a call\nnames and the alias it is configured under, with what a call through it requires. No\ncredentials, no addresses, and nothing inferred about whether the target answers.",
         "required": ["route", "alias", "required_permission"],
         "properties": {
           "alias": {
@@ -4627,11 +4624,11 @@
           },
           "required_network": {
             "type": "string",
-            "description": "The network setting a call through this route requires: `host` for the SSH transport,\nwhich dials the target's address itself. Omitted where any setting serves."
+            "description": "The network setting a call through this route requires; omitted where any setting serves."
           },
           "required_permission": {
             "type": "string",
-            "description": "The least permission a call through this route takes: `read` for the managed WSL route,\nwhich confines itself; `unrestricted` for the SSH transport."
+            "description": "The least permission a call through this route takes: `read` for a self-confining route,\n`unrestricted` for the SSH transport."
           },
           "route": {
             "type": "string",
@@ -5110,6 +5107,10 @@
             "type": ["string", "null"],
             "description": "The API base URL; omitted, the backend's own applies."
           },
+          "binding_drop_past_reasoning": {
+            "type": ["boolean", "null"],
+            "description": "Whether budgeted past reasoning is dropped, read by `anthropic-messages`; unset derives\nit from the model name."
+          },
           "client_id": {
             "type": ["string", "null"],
             "description": "The OAuth client id, read by the subscription backends alone."
@@ -5120,7 +5121,7 @@
           },
           "interleaved_thinking": {
             "type": ["boolean", "null"],
-            "description": "Whether to send the interleaved-thinking beta, read by `anthropic-messages` alone."
+            "description": "Whether to send the interleaved-thinking beta, read by `anthropic-messages`."
           },
           "max_tool_name_bytes": {
             "type": ["integer", "null"],
@@ -5134,11 +5135,11 @@
           },
           "prompt_cache_key": {
             "type": ["boolean", "null"],
-            "description": "Whether to send `prompt_cache_key`, read by `openai-responses` alone."
+            "description": "Whether to send `prompt_cache_key`, read by `openai-responses`."
           },
           "stream_usage": {
             "type": ["boolean", "null"],
-            "description": "Whether a streamed request asks for its usage, read by `openai-chat-completions` alone."
+            "description": "Whether a streamed request asks for its usage, read by `openai-chat-completions`."
           }
         },
         "additionalProperties": false
@@ -5264,6 +5265,10 @@
           "project": {
             "type": ["string", "null"],
             "description": "Project the session opens on, which decides the memory tier its writes land in and the\ntiers it sees. Absent or empty, the session is on none. Must name a project the store has;\n`GET /v1/projects` lists them and `POST /v1/projects` adds one."
+          },
+          "shell": {
+            "type": ["string", "null"],
+            "description": "The shell the session runs its commands in: `host`, or `wsl` (the native Linux shell of the\ndefault WSL distribution). Absent settles from the\nworking directory: a WSL directory takes `wsl`, any other the server's configured default."
           },
           "working_directory": {
             "type": ["string", "null"],
@@ -5602,12 +5607,17 @@
             "items": { "type": "string" },
             "description": "The scopes the calling token holds, sorted. A client otherwise learns what it may do by\ncollecting 403s."
           },
+          "ssh_targets": {
+            "type": ["array", "null"],
+            "items": { "type": "string" },
+            "description": "The named SSH targets a session may reach through `shell_execute`'s `ssh` route, sorted.\nStated with [`Self::working_directory_targets`] and omitted with it, so a client tells a\nname no session can reach from one no target is configured under before naming it. Names\nonly: no address or credential is stated."
+          },
           "version": { "type": "string" },
           "working_directory_targets": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/WorkingDirectoryTargets",
-                "description": "The managed execution targets a working directory may name — currently a managed WSL\ndistribution — so a client learns what `POST /v1/sessions` and the working-directory\nsetting will admit before naming a directory. Scoped like\n[`Self::default_working_directory`], and omitted when the server admits none."
+                "description": "The managed execution targets a working directory may name, so a client learns what a\ncreation or working-directory setting will admit before naming one. Scoped like\n[`Self::default_working_directory`], and omitted when the server admits none."
               },
               { "type": "null" }
             ]
@@ -6108,6 +6118,10 @@
             "items": { "type": "string" },
             "description": "What the memory depends on: memory names, paths, URLs, external ids."
           },
+          "scope": {
+            "type": "string",
+            "description": "Where the fact applies: `windows`, `wsl:<distro>` or `ssh:<target>`. Omitted when the\nmemory is portable, which is how every memory predating the field reads."
+          },
           "source": {
             "type": "string",
             "description": "Where the fact came from; empty when not recorded."
@@ -6278,6 +6292,10 @@
           "project": {
             "type": ["string", "null"],
             "description": "Project to move the session onto, which decides the memory tier its writes land in and the\ntiers it sees. Must name a project the store has; empty takes the session off its\nproject. Absent → keep current. The next turn's context restates the memories the session\nnow sees."
+          },
+          "shell": {
+            "type": ["string", "null"],
+            "description": "The shell the session runs its commands in: `host` or `wsl`. Absent → keep\ncurrent. A null value is not accepted: name the shell explicitly."
           },
           "title": {
             "type": ["string", "null"],
@@ -6725,6 +6743,7 @@
           "created_at",
           "updated_at",
           "approvals",
+          "shell",
           "profile",
           "project",
           "title",
@@ -6764,6 +6783,10 @@
           "project": {
             "type": "string",
             "description": "The project the session is on; empty for none."
+          },
+          "shell": {
+            "type": "string",
+            "description": "The shell the session runs its commands in (`host` or `wsl`). Always stated:\nevery row records one, with `host` the default for a row that recorded none."
           },
           "title": {
             "type": "string",
@@ -6855,23 +6878,6 @@
           }
         }
       },
-      "TaskStopAccepted": {
-        "type": "object",
-        "description": "What `DELETE /v1/tasks/{task_id}` answers when the stop did not reach a live owner in this\nprocess: a recorded request is pending intent, not an outcome, and the row's own work or the\nowner-loss sweep is what will say how it ended.",
-        "required": ["task_id", "recorded", "signaled", "detail"],
-        "properties": {
-          "detail": { "type": "string", "description": "What the caller should expect next." },
-          "recorded": {
-            "type": "boolean",
-            "description": "Whether a durable stop request is recorded for its row."
-          },
-          "signaled": {
-            "type": "boolean",
-            "description": "Whether a live owner was signaled. Always false here: a signaled stop is answered `204`."
-          },
-          "task_id": { "type": "string", "description": "The task the stop was requested for." }
-        }
-      },
       "ToolResultContentView": {
         "oneOf": [
           {
@@ -6953,7 +6959,7 @@
           "routes": {
             "type": ["array", "null"],
             "items": { "$ref": "#/components/schemas/CommandRouteView" },
-            "description": "The command routes this tool offers, when it has any: `shell_execute` naming what a call\nmay route through. Omitted on every other tool, and on a `shell_execute` with no route."
+            "description": "The command routes this tool offers, when it has any. Omitted on every other tool and on a\n`shell_execute` with no configured route."
           }
         }
       },
@@ -7152,7 +7158,7 @@
       },
       "WorkingDirectoryTargets": {
         "type": "object",
-        "description": "The managed execution targets a session's working directory can be admitted through. One arm\nper managed target; a server with none omits the whole map.",
+        "description": "The managed execution targets a session's working directory can be admitted through.",
         "properties": {
           "wsl": {
             "oneOf": [{ "$ref": "#/components/schemas/WslDirectoryTarget" }, { "type": "null" }]
@@ -7206,6 +7212,10 @@
             "items": { "type": "string" },
             "description": "What the memory depends on: memory names, paths, URLs or ids, one line each, at most 20.\nOmit to keep; send `[]` to clear."
           },
+          "scope": {
+            "type": ["string", "null"],
+            "description": "Where the fact applies: `portable` (or `\"\"`), `windows`, `wsl:<distro>` or\n`ssh:<target>`. Omit to keep an existing memory's scope; send `\"\"` to clear it to\nportable."
+          },
           "source": {
             "type": ["string", "null"],
             "description": "Where the fact came from, one line. Omit to keep; send `\"\"` to clear."
@@ -7249,9 +7259,9 @@
       },
       "WslDirectoryTarget": {
         "type": "object",
-        "description": "The managed WSL target: a working directory is admitted only inside `distribution`, and only\nwhen the whole managed target is enabled (`[shell.wsl]`, the sandbox, and a served process's\n`[serve].command_targets`).",
-        "required": ["distribution"],
-        "properties": { "distribution": { "type": "string" } }
+        "description": "A working directory is admitted only inside one of these WSL distributions, and only when\nthe whole managed target is enabled. Each session runs in the distribution its own\ndirectory names.",
+        "required": ["distributions"],
+        "properties": { "distributions": { "type": "array", "items": { "type": "string" } } }
       }
     },
     "securitySchemes": {
