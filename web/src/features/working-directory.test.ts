@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { Gateway } from '../api/gateway';
 import {
+  canonicalWslDirectory,
   directoryLabel,
   folderChoices,
   fromHome,
   hasFolder,
+  newSessionSetup,
   posixInRoot,
   recentDirectories,
   sameDirectory,
+  shellForDirectory,
   typedPath,
   typedWithin,
   wslOffered,
@@ -205,6 +208,55 @@ describe('paths from home', () => {
     expect(fromHome('/srv/x', '/home/user')).toBe('/srv/x');
     expect(fromHome('/srv/x', undefined)).toBe('/srv/x');
     expect(fromHome('/srv/x', '/')).toBe('/srv/x');
+  });
+});
+
+describe('session shell settlement', () => {
+  it('settles a WSL folder on the wsl shell and a native one on nothing picked', () => {
+    expect(shellForDirectory('\\\\wsl.localhost\\voidlinux-glibc\\home\\mazen', '')).toBe('wsl');
+    expect(shellForDirectory('\\\\wsl$\\Ubuntu\\home\\dev', '')).toBe('wsl');
+    expect(shellForDirectory('C:\\Users\\mazen', '')).toBe('');
+    expect(shellForDirectory('', '')).toBe('');
+  });
+
+  it('keeps an explicitly picked shell over the folder it settles on', () => {
+    expect(shellForDirectory('\\\\wsl.localhost\\Ubuntu\\home\\dev', 'managed')).toBe('managed');
+    expect(shellForDirectory('C:\\Users\\mazen', 'wsl')).toBe('wsl');
+    expect(shellForDirectory('', 'host')).toBe('host');
+  });
+
+  it('sends the settled shell with a WSL folder, and none with a native one', () => {
+    expect(
+      newSessionSetup(
+        { workingDirectory: '\\\\wsl.localhost\\Ubuntu\\home\\dev', shell: '' },
+        'wsl',
+      ),
+    ).toEqual({ workingDirectory: '\\\\wsl.localhost\\Ubuntu\\home\\dev', shell: 'wsl' });
+    expect(newSessionSetup({ workingDirectory: 'C:\\Users\\mazen', shell: '' }, '')).toEqual({
+      workingDirectory: 'C:\\Users\\mazen',
+      shell: undefined,
+    });
+    expect(newSessionSetup({ workingDirectory: '', shell: '' }, '')).toEqual({
+      workingDirectory: undefined,
+      shell: undefined,
+    });
+    // The picked shell stands over the settlement, as the picker shows it.
+    expect(
+      newSessionSetup(
+        { workingDirectory: '\\\\wsl.localhost\\Ubuntu\\home\\dev', shell: 'managed' },
+        'wsl',
+      ),
+    ).toEqual({ workingDirectory: '\\\\wsl.localhost\\Ubuntu\\home\\dev', shell: 'managed' });
+  });
+
+  it('names a WSL pick in the one spelling whatever alias it came by', () => {
+    expect(canonicalWslDirectory('\\\\wsl$\\Ubuntu\\home\\dev')).toBe(
+      '\\\\wsl.localhost\\Ubuntu\\home\\dev',
+    );
+    expect(canonicalWslDirectory('//wsl.localhost/Ubuntu/home/dev')).toBe(
+      '\\\\wsl.localhost\\Ubuntu\\home\\dev',
+    );
+    expect(canonicalWslDirectory('C:\\Users\\mazen')).toBe('C:\\Users\\mazen');
   });
 });
 

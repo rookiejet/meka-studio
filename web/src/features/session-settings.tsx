@@ -13,7 +13,9 @@ import { Button } from '../components/ui/button';
 import type { ComposerOptions } from '../session/controller';
 import { ProjectField } from './project-select';
 import { providerGroups } from './providers-model';
+import { SESSION_SHELLS } from '../components/ui/session-shells';
 import { sessionPatch } from './session-patch';
+import { shellForDirectory } from './working-directory';
 import { WorkingDirectoryField } from './working-directory-picker';
 
 export type TurnSettings = Pick<ComposerOptions, 'mode' | 'skill' | 'retention' | 'source'>;
@@ -144,6 +146,7 @@ function SessionForm({
   const activeTurn = running || session?.turn_in_flight;
   const [permission, setPermission] = useState(session.permission);
   const [profile, setProfile] = useState(session.profile);
+  const [shell, setShell] = useState(session.shell ?? undefined);
   const [workingDirectory, setWorkingDirectory] = useState(session?.working_directory ?? '');
   const [project, setProject] = useState(session.project);
   const [approvals, setApprovals] = useState(String(session.approvals));
@@ -151,12 +154,16 @@ function SessionForm({
   async function submit(event: FormEvent) {
     event.preventDefault();
     await action.run(async () => {
+      // Moving the folder re-settles the shell with it — a WSL folder keeps a WSL shell, a native
+      // one takes `host` — unless a shell is named here as well, which stands over both. Sending
+      // either alone is Meka's own settlement; both together is what the form shows.
       const body = sessionPatch(initial, {
         workingDirectory,
         project,
         approvals: approvals === 'true',
         permission,
         profile,
+        shell: shellForDirectory(workingDirectory, shell ?? ''),
       });
       if (!controller) throw new Error('Reconnect before changing session settings.');
       const response = Object.keys(body).length
@@ -186,6 +193,17 @@ function SessionForm({
               onChange={setProfile}
             />
           </>
+        )}
+        {/* Always in the dialog, folded or not: on a narrow composer the shell picker is
+            hidden with the others, and Settings is where it remains reachable. The value shows
+            the settlement of the folder below it until a shell is named here. */}
+        {shell && (
+          <ShellField
+            value={shellForDirectory(workingDirectory, shell)}
+            disabled={!canWrite || Boolean(activeTurn)}
+            hint={activeTurn ? 'Shell is locked during a turn.' : undefined}
+            onChange={setShell}
+          />
         )}
         <WorkingDirectoryField
           value={workingDirectory}
@@ -253,6 +271,41 @@ export function PermissionField({
         ))}
       </div>
     </div>
+  );
+}
+
+/**
+ * The shell the session runs its commands in: `host`, the bounded WSL runner
+ * (`managed`), or the native Linux shell (`wsl`). A name Meka no longer offers stays
+ * shown and disabled, as a permission mode does.
+ */
+export function ShellField({
+  value,
+  disabled,
+  hint,
+  onChange,
+}: {
+  value: string | undefined;
+  disabled: boolean;
+  hint?: string | undefined;
+  onChange: (shell: string) => void;
+}) {
+  const options: readonly string[] = SESSION_SHELLS;
+  const values = value && !options.includes(value) ? [value, ...options] : options;
+  return (
+    <Field label="Session shell" hint={hint}>
+      <select
+        value={value ?? ''}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {values.map((option) => (
+          <option key={option} value={option} disabled={!options.includes(option)}>
+            {option}
+          </option>
+        ))}
+      </select>
+    </Field>
   );
 }
 

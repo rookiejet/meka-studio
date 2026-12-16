@@ -71,6 +71,7 @@ async function fixture(open = true) {
     project: '',
     permission: 'read',
     approvals: true,
+    shell: 'host',
     title: '',
     turn_in_flight: false,
     turn_count: 0,

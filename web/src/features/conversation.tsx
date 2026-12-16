@@ -2145,6 +2145,8 @@ function Composer({
     cancelAction.busy;
   const switchLocked = isSwitchLocked(state);
   const profileDisabled = !mutableSettings || settingsSaving || switchLocked || !profiles.length;
+  // The shell waits for idle, as a directory or profile change does: Meka refuses it mid-turn.
+  const shellDisabled = !mutableSettings || settingsSaving || switchLocked;
   const blocked =
     !canWrite ||
     Boolean(state.session?.parent_id) ||
@@ -2173,6 +2175,10 @@ function Composer({
   function changePermission(permission: string) {
     if (permissionDisabled || !permissions.includes(permission)) return;
     void settingsAction.run(async () => controller?.patchSettings(state.id, { permission }));
+  }
+  function changeShell(shell: string) {
+    if (shellDisabled || shell === state.session?.shell) return;
+    void settingsAction.run(async () => controller?.patchSettings(state.id, { shell }));
   }
   function changeProfile(profile: string) {
     if (
@@ -2231,6 +2237,14 @@ function Composer({
         busy: mutableSettings && !switchLocked && settingsSaving,
         locked: switchLocked,
         onChange: changeProfile,
+      }}
+      shell={{
+        // A pre-shell Meka states no shell; `ShellSelect` offers nothing for one.
+        value: state.session?.shell ?? undefined,
+        disabled: shellDisabled,
+        busy: mutableSettings && !switchLocked && settingsSaving,
+        locked: switchLocked,
+        onChange: changeShell,
       }}
       project={
         state.session && (

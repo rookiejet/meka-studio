@@ -27,6 +27,7 @@ async function fixture(
     created_at: '2026-09-17T00:00:00Z',
     updated_at: updatedAt,
     approvals: true,
+    shell: 'host',
     profile: 'mock',
     project: '',
     title: '',
@@ -2126,6 +2127,18 @@ it('reads the actual settings after an uncertain PATCH without repeating the mut
     permission: 'workspace',
   });
   expect(f.state().session?.permission).toBe('workspace');
+});
+it('moves a session onto another shell and publishes the acknowledged record', async () => {
+  const f = await fixture();
+  const mutate = vi.spyOn(f.api, 'mutate').mockImplementation(async (_method, _path, body) => {
+    const patch = body as Schema['PatchSessionRequest'];
+    if (patch.shell) f.session.shell = patch.shell;
+    return structuredClone(f.session);
+  });
+  await f.controller.patchSettings('s', { shell: 'wsl' });
+  expect(mutate).toHaveBeenCalledExactlyOnceWith('PATCH', '/v1/sessions/s', { shell: 'wsl' });
+  expect(f.state().session?.shell).toBe('wsl');
+  expect(f.state().settingsPending).toBe(false);
 });
 it('updates titles and pins during a running turn without losing its live state', async () => {
   const f = await fixture();

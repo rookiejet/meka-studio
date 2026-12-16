@@ -4,7 +4,7 @@
     "title": "Meka HTTP API",
     "description": "Service-to-service API for driving Meka agent turns programmatically. Mirrors the wire format described in the HTTP API docs. A field that has no value is omitted from every response and event, never sent as `null`.",
     "license": { "name": "AGPL-3.0-or-later" },
-    "version": "0.97.2"
+    "version": "0.97.3"
   },
   "paths": {
     "/v1/accounts": {
@@ -5107,6 +5107,10 @@
             "type": ["string", "null"],
             "description": "The API base URL; omitted, the backend's own applies."
           },
+          "binding_drop_past_reasoning": {
+            "type": ["boolean", "null"],
+            "description": "Whether budgeted past reasoning is dropped, read by `anthropic-messages` and\n`opencode-go-messages`; unset derives it from the model name."
+          },
           "client_id": {
             "type": ["string", "null"],
             "description": "The OAuth client id, read by the two subscription backends alone."
@@ -5117,11 +5121,11 @@
           },
           "interleaved_thinking": {
             "type": ["boolean", "null"],
-            "description": "Whether to send the interleaved-thinking beta, read by `anthropic-messages` alone."
+            "description": "Whether to send the interleaved-thinking beta, read by `anthropic-messages` and\n`opencode-go-messages`."
           },
           "max_tool_name_bytes": {
             "type": ["integer", "null"],
-            "description": "The longest tool name the endpoint takes, in bytes, read by the three API-key backends.",
+            "description": "The longest tool name the endpoint takes, in bytes, read by the API-key backends\n(`anthropic-messages`, `openai-responses`, `openai-chat-completions` and the three\n`opencode-go*` backends).",
             "minimum": 0
           },
           "name": { "type": "string" },
@@ -5131,11 +5135,11 @@
           },
           "prompt_cache_key": {
             "type": ["boolean", "null"],
-            "description": "Whether to send `prompt_cache_key`, read by `openai-responses` alone."
+            "description": "Whether to send `prompt_cache_key`, read by `openai-responses` and `opencode-go-responses`."
           },
           "stream_usage": {
             "type": ["boolean", "null"],
-            "description": "Whether a streamed request asks for its usage, read by `openai-chat-completions` alone."
+            "description": "Whether a streamed request asks for its usage, read by `openai-chat-completions` and\n`opencode-go`."
           }
         },
         "additionalProperties": false
@@ -5261,6 +5265,10 @@
           "project": {
             "type": ["string", "null"],
             "description": "Project the session opens on, which decides the memory tier its writes land in and the\ntiers it sees. Absent or empty, the session is on none. Must name a project the store has;\n`GET /v1/projects` lists them and `POST /v1/projects` adds one."
+          },
+          "shell": {
+            "type": ["string", "null"],
+            "description": "The shell the session runs its commands in: `host`, `wsl` (the native Linux shell of the\ndefault WSL distribution), or `managed` (the bounded WSL runner). Absent settles from the\nworking directory: a WSL directory takes `wsl`, any other the server's configured default."
           },
           "working_directory": {
             "type": ["string", "null"],
@@ -6105,6 +6113,10 @@
             "items": { "type": "string" },
             "description": "What the memory depends on: memory names, paths, URLs, external ids."
           },
+          "scope": {
+            "type": "string",
+            "description": "Where the fact applies: `windows`, `wsl:<distro>` or `ssh:<target>`. Omitted when the\nmemory is portable, which is how every memory predating the field reads."
+          },
           "source": {
             "type": "string",
             "description": "Where the fact came from; empty when not recorded."
@@ -6275,6 +6287,10 @@
           "project": {
             "type": ["string", "null"],
             "description": "Project to move the session onto, which decides the memory tier its writes land in and the\ntiers it sees. Must name a project the store has; empty takes the session off its\nproject. Absent → keep current. The next turn's context restates the memories the session\nnow sees."
+          },
+          "shell": {
+            "type": ["string", "null"],
+            "description": "The shell the session runs its commands in: `host`, `wsl`, or `managed`. Absent → keep\ncurrent. A null value is not accepted: name the shell explicitly."
           },
           "title": {
             "type": ["string", "null"],
@@ -6722,6 +6738,7 @@
           "created_at",
           "updated_at",
           "approvals",
+          "shell",
           "profile",
           "project",
           "title",
@@ -6761,6 +6778,10 @@
           "project": {
             "type": "string",
             "description": "The project the session is on; empty for none."
+          },
+          "shell": {
+            "type": "string",
+            "description": "The shell the session runs its commands in (`host`, `wsl`, `managed`). Always stated:\nevery row records one, with `host` the default for a row that recorded none."
           },
           "title": {
             "type": "string",
@@ -7185,6 +7206,10 @@
             "type": ["array", "null"],
             "items": { "type": "string" },
             "description": "What the memory depends on: memory names, paths, URLs or ids, one line each, at most 20.\nOmit to keep; send `[]` to clear."
+          },
+          "scope": {
+            "type": ["string", "null"],
+            "description": "Where the fact applies: `portable` (or `\"\"`), `windows`, `wsl:<distro>` or\n`ssh:<target>`. Omit to keep an existing memory's scope; send `\"\"` to clear it to\nportable."
           },
           "source": {
             "type": ["string", "null"],

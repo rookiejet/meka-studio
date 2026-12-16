@@ -1,6 +1,6 @@
 # API schema maintenance
 
-`meka-0.97.2.json` was captured from this fork's Meka, which reports `0.97.2`, commit `a19470c827cfcf515b7948c860690c9bd4881f35`, through `/v1/openapi.json` with `[serve].docs = true`. The generated REST types are committed in `web/src/api/schema.d.ts`; runtime connections do not require schema access.
+`meka-0.97.3.json` was captured from this fork's Meka, which reports `0.97.3`, commit `86b969f84c832b1103e3462fff2aed3ebf5dccfe`, through `/v1/openapi.json` with `[serve].docs = true`. The generated REST types are committed in `web/src/api/schema.d.ts`; runtime connections do not require schema access.
 
 Meka Studio requires Meka 0.97.0 or newer and refuses older servers when it connects. Compared with 0.68.0, the 0.70.0 and 0.71.0 APIs change these shapes the client used:
 
@@ -179,7 +179,9 @@ Meka Studio requires Meka 0.97.0 or newer and refuses older servers when it conn
 
 0.97.2 changes no shape either: its schema too differs from 0.97.0's only in its version. It no longer skips `schedule.fired` when a session takes a fire before the fire is announced. The desktop app comes with 0.97.2.
 
-The baseline is this fork's own Meka at 0.97.2. Against upstream 0.97.2 it adds the
+0.97.3 adds the session shell this fork carries: every session states the shell it runs its commands in (`host`, `wsl`, or `managed`) as `shell`, creation takes it, and a `PATCH` moves a running session onto another while it is idle. A session opened, moved, or forked into a WSL working directory takes the native `wsl` shell instead of the bounded `managed` runner scope, which the picker names explicitly; the interface sends no shell unless one is picked, so Meka settles it from the directory over its configured default. The export archive is format 33. The capture also states `scope` on memories, which this interface does not surface yet.
+
+The baseline is this fork's own Meka at 0.97.3. Against upstream 0.97.2 it adds the
 working-directory discovery fields and the command routes a tool offers, answers a task stop's
 `202` without a body, and takes request headers as written on accounts and profiles, naming them
 back as `header_keys`. The interface surfaces the discovery fields and the routes; the headers
@@ -189,12 +191,12 @@ ride the generated types only, until Providers teaches them.
 
 The feed's 409 covers `session-not-loaded`: a token with only `sessions:r` does not load a session by attaching. The client then shows the saved conversation and retries the feed until the server loads the session. `POST /compact` runs as a turn on the feed, with `source: "compaction"` on `turn.started`; the client shows it as compacting and does not notify when it ends.
 
-Schema capture is a manual maintenance step. Choose a disposable Meka instance with `[serve].docs = true`, confirm its version, and download its schema. For this fork's Meka, which reports 0.97.2, listening on port 8081:
+Schema capture is a manual maintenance step. Choose a disposable Meka instance with `[serve].docs = true`, confirm its version, and download its schema. For this fork's Meka, which reports 0.97.3, listening on port 8081:
 
 ```sh
-curl --fail --silent --show-error http://127.0.0.1:8081/v1/openapi.json --output docs/api/meka-0.97.2.json
+curl --fail --silent --show-error http://127.0.0.1:8081/v1/openapi.json --output docs/api/meka-0.97.3.json
 cd web
-npx prettier --write ../docs/api/meka-0.97.2.json
+npx prettier --write ../docs/api/meka-0.97.3.json
 npm run api:generate
 ```
 

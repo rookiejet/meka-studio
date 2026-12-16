@@ -1582,20 +1582,35 @@ export interface components {
       backend: string;
       /** @description The API base URL; omitted, the backend's own applies. */
       base_url?: string | null;
+      /**
+       * @description Whether budgeted past reasoning is dropped, read by `anthropic-messages` and
+       *     `opencode-go-messages`; unset derives it from the model name.
+       */
+      binding_drop_past_reasoning?: boolean | null;
       /** @description The OAuth client id, read by the two subscription backends alone. */
       client_id?: string | null;
       /** @description Request headers sent as written, each a string value. */
       headers?: Record<string, unknown> | null;
-      /** @description Whether to send the interleaved-thinking beta, read by `anthropic-messages` alone. */
+      /**
+       * @description Whether to send the interleaved-thinking beta, read by `anthropic-messages` and
+       *     `opencode-go-messages`.
+       */
       interleaved_thinking?: boolean | null;
-      /** @description The longest tool name the endpoint takes, in bytes, read by the three API-key backends. */
+      /**
+       * @description The longest tool name the endpoint takes, in bytes, read by the API-key backends
+       *     (`anthropic-messages`, `openai-responses`, `openai-chat-completions` and the three
+       *     `opencode-go*` backends).
+       */
       max_tool_name_bytes?: number | null;
       name: string;
       /** @description The OAuth token endpoint, read by the two subscription backends alone. */
       oauth_token_url?: string | null;
-      /** @description Whether to send `prompt_cache_key`, read by `openai-responses` alone. */
+      /** @description Whether to send `prompt_cache_key`, read by `openai-responses` and `opencode-go-responses`. */
       prompt_cache_key?: boolean | null;
-      /** @description Whether a streamed request asks for its usage, read by `openai-chat-completions` alone. */
+      /**
+       * @description Whether a streamed request asks for its usage, read by `openai-chat-completions` and
+       *     `opencode-go`.
+       */
       stream_usage?: boolean | null;
     };
     CreateGate: {
@@ -1699,6 +1714,12 @@ export interface components {
        *     `GET /v1/projects` lists them and `POST /v1/projects` adds one.
        */
       project?: string | null;
+      /**
+       * @description The shell the session runs its commands in: `host`, `wsl` (the native Linux shell of the
+       *     default WSL distribution), or `managed` (the bounded WSL runner). Absent settles from the
+       *     working directory: a WSL directory takes `wsl`, any other the server's configured default.
+       */
+      shell?: string | null;
       /** @description Absolute path. Defaults to the server process's `current_dir` if omitted. */
       working_directory?: string | null;
     };
@@ -2366,6 +2387,11 @@ export interface components {
       referenced_by?: string[] | null;
       /** @description What the memory depends on: memory names, paths, URLs, external ids. */
       references: string[];
+      /**
+       * @description Where the fact applies: `windows`, `wsl:<distro>` or `ssh:<target>`. Omitted when the
+       *     memory is portable, which is how every memory predating the field reads.
+       */
+      scope?: string;
       /** @description Where the fact came from; empty when not recorded. */
       source: string;
       /** @description Lowercase labels for grouping and filtering. */
@@ -2511,6 +2537,11 @@ export interface components {
        *     now sees.
        */
       project?: string | null;
+      /**
+       * @description The shell the session runs its commands in: `host`, `wsl`, or `managed`. Absent → keep
+       *     current. A null value is not accepted: name the shell explicitly.
+       */
+      shell?: string | null;
       /**
        * @description The session's title, as every listing shows it. Empty clears it, so the session is labeled
        *     by its first words again. Absent → keep current. Does not move `updated_at`.
@@ -2931,6 +2962,11 @@ export interface components {
       /** @description The project the session is on; empty for none. */
       project: string;
       /**
+       * @description The shell the session runs its commands in (`host`, `wsl`, `managed`). Always stated:
+       *     every row records one, with `host` the default for a row that recorded none.
+       */
+      shell: string;
+      /**
        * @description The title a user set, else the first user message's words, whitespace collapsed and cut to
        *     200 characters. Empty until either has happened.
        */
@@ -3251,6 +3287,12 @@ export interface components {
        *     Omit to keep; send `[]` to clear.
        */
       references?: string[] | null;
+      /**
+       * @description Where the fact applies: `portable` (or `""`), `windows`, `wsl:<distro>` or
+       *     `ssh:<target>`. Omit to keep an existing memory's scope; send `""` to clear it to
+       *     portable.
+       */
+      scope?: string | null;
       /** @description Where the fact came from, one line. Omit to keep; send `""` to clear. */
       source?: string | null;
       /**

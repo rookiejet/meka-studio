@@ -11,6 +11,8 @@ import { useOpenSettings } from '../components/settings-control';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { useSessionNavigation } from './session-navigation';
+import { SESSION_SHELLS } from '../components/ui/session-shells';
+import { shellForDirectory } from './working-directory';
 import {
   PermissionField,
   ProfileField,
@@ -164,6 +166,18 @@ export function NewConversation() {
                 locked: false,
                 onChange: (profile) => creation.setSettings({ ...creation.settings, profile }),
               }}
+              shell={{
+                // The folder settles the shell until one is picked here: a WSL folder shows
+                // `wsl`, a native one shows nothing (Meka's configured default). A pick stands
+                // over the settlement and is sent with the folder it was picked beside.
+                value:
+                  shellForDirectory(creation.settings.workingDirectory, creation.settings.shell) ||
+                  undefined,
+                disabled,
+                busy: false,
+                locked: false,
+                onChange: (shell) => creation.setSettings({ ...creation.settings, shell }),
+              }}
               project={
                 <ProjectSelect
                   value={project}
@@ -211,6 +225,7 @@ export function NewConversation() {
                 {settingsOpen && (
                   <NewSessionOptions
                     approvals={creation.settings.approvals}
+                    shell={creation.settings.shell}
                     pickers={
                       settingsOpen.pickers
                         ? { permissions, permission, profiles: profileList, profile, project }
@@ -236,12 +251,15 @@ export function NewConversation() {
 
 function NewSessionOptions({
   approvals,
+  shell,
   pickers,
   options,
   disabled,
   onSave,
 }: {
   approvals: string;
+  /** The picked shell, '' for Meka's settlement from the folder over its default. */
+  shell: string;
   /** The composer's pickers, where it has no room for them: what they offer and show. */
   pickers?:
     | {
@@ -257,6 +275,7 @@ function NewSessionOptions({
   onSave: (changes: Partial<NewSessionSettings>, turn: TurnSettings) => void;
 }) {
   const [approval, setApproval] = useState(approvals);
+  const [pickedShell, setPickedShell] = useState(shell);
   const [permission, setPermission] = useState(pickers?.permission);
   const [profile, setProfile] = useState(pickers?.profile);
   const [project, setProject] = useState(pickers?.project ?? '');
@@ -275,6 +294,8 @@ function NewSessionOptions({
         onSave(
           {
             approvals: approval,
+            // Unset stays unset, so Meka settles the shell from the folder over its default.
+            shell: pickedShell,
             // A default left as it was stays the default rather than becoming a pick.
             ...(pickers && permission && permission !== pickers.permission ? { permission } : {}),
             ...(pickers && profile && profile !== pickers.profile ? { profile } : {}),
@@ -302,6 +323,22 @@ function NewSessionOptions({
             <ProjectField value={project} disabled={disabled} onChange={setProject} />
           </>
         )}
+        {/* Always in the dialog, folded or not: on a narrow composer the shell picker is
+            hidden with the others, and Settings is where it remains reachable. */}
+        <Field label="Session shell">
+          <select
+            value={pickedShell}
+            disabled={disabled}
+            onChange={(event) => setPickedShell(event.target.value)}
+          >
+            <option value="">Server default</option>
+            {SESSION_SHELLS.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+        </Field>
         <Field label="Approval mode">
           <select value={approval} onChange={(event) => setApproval(event.target.value)}>
             <option value="">Server default</option>

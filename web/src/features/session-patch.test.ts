@@ -7,6 +7,7 @@ const initial = {
   approvals: true,
   permission: 'workspace',
   profile: 'claude-opus',
+  shell: 'host',
 };
 const unchanged = {
   workingDirectory: '/work',
@@ -14,6 +15,7 @@ const unchanged = {
   approvals: true,
   permission: 'workspace',
   profile: 'claude-opus',
+  shell: 'host',
 };
 
 describe('sessionPatch', () => {
@@ -32,6 +34,9 @@ describe('sessionPatch', () => {
       permission: 'unrestricted',
     });
     expect(sessionPatch(initial, { ...unchanged, profile: 'gpt' })).toEqual({ profile: 'gpt' });
+    expect(sessionPatch(initial, { ...unchanged, shell: 'wsl' })).toEqual({ shell: 'wsl' });
+    // A blank shell names nothing to send: Meka refuses a null, and keep-current is the omission.
+    expect(sessionPatch(initial, { ...unchanged, shell: '' })).toEqual({});
     expect(
       sessionPatch(initial, {
         workingDirectory: '',
@@ -39,6 +44,7 @@ describe('sessionPatch', () => {
         approvals: false,
         permission: 'read',
         profile: 'gpt',
+        shell: 'managed',
       }),
     ).toEqual({
       working_directory: '',
@@ -46,6 +52,7 @@ describe('sessionPatch', () => {
       approvals: false,
       permission: 'read',
       profile: 'gpt',
+      shell: 'managed',
     });
   });
 });

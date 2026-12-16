@@ -24,6 +24,7 @@ import { useDesktopApp, useRuntime } from '../connections/context';
 import { basename } from '../files/paths';
 import { PermissionIcon, PermissionSelect } from './ui/permission-select';
 import { ProfileSelect } from './ui/profile-select';
+import { ShellSelect } from './ui/shell-select';
 import { MiddleEllipsis } from './middle-ellipsis';
 import { Button } from './ui/button';
 import { shortcutAttribute, shortcutHint } from './shortcut-keys';
@@ -48,6 +49,7 @@ export function MessageComposer({
   resizeGeneration,
   permission,
   profile,
+  shell,
   project,
   attachments,
   action,
@@ -69,7 +71,9 @@ export function MessageComposer({
   resizeGeneration: number;
   permission: ComponentProps<typeof PermissionSelect>;
   profile: ComponentProps<typeof ProfileSelect>;
-  /** Shown after the profile: the project picker. */
+  /** Shown after the profile: the shell the session runs its commands in. */
+  shell: ComponentProps<typeof ShellSelect>;
+  /** Shown after the shell: the project picker. */
   project?: ReactNode;
   attachments: {
     value: ComposerOptions['images'];
@@ -256,7 +260,7 @@ export function MessageComposer({
   }, []);
   const stop = action.kind === 'stop';
   const { Icon, label } = actions[action.kind];
-  const sessionState = [permission.value, profile.value].filter(Boolean).join(', ');
+  const sessionState = [permission.value, profile.value, shell.value].filter(Boolean).join(', ');
   const sessionLabel = sessionState ? `Session settings: ${sessionState}` : 'Session settings';
   const blocked = action.disabled || (!stop && fileAction.busy);
   // Shift+Tab belongs to the permission mode only while it can change; a pending save holds it
@@ -303,6 +307,11 @@ export function MessageComposer({
         {!readOnly && profile.value && (
           <span className="sr-only" role="status">
             Profile: {profile.value}
+          </span>
+        )}
+        {!readOnly && shell.value && (
+          <span className="sr-only" role="status">
+            Session shell: {shell.value}
           </span>
         )}
         {above}
@@ -443,6 +452,7 @@ export function MessageComposer({
             <div className="composer-selectors">
               <PermissionSelect {...permission} />
               <ProfileSelect {...profile} />
+              <ShellSelect {...shell} />
               {project}
               {meter}
             </div>

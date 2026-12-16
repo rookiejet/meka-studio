@@ -5016,7 +5016,8 @@ fieldset.form-stack {
 }
 .permission-trigger,
 .profile-trigger,
-.project-trigger {
+.project-trigger,
+.shell-trigger {
   display: flex;
   align-items: center;
   justify-self: end;
@@ -5038,6 +5039,9 @@ fieldset.form-stack {
 .project-trigger {
   max-width: min(160px, 40%);
 }
+.shell-trigger {
+  max-width: min(150px, 40%);
+}
 .permission-trigger:hover:not(:disabled),
 .permission-trigger[data-saving='true']:hover,
 .permission-trigger[data-state='open'],
@@ -5046,7 +5050,10 @@ fieldset.form-stack {
 .profile-trigger[data-state='open'],
 .project-trigger:hover:not(:disabled),
 .project-trigger[data-saving='true']:hover,
-.project-trigger[data-state='open'] {
+.project-trigger[data-state='open'],
+.shell-trigger:hover:not(:disabled),
+.shell-trigger[data-saving='true']:hover,
+.shell-trigger[data-state='open'] {
   background: var(--surface);
   border-color: var(--border);
 }
@@ -5063,6 +5070,7 @@ fieldset.form-stack {
 .permission-trigger svg,
 .profile-trigger svg,
 .project-trigger svg,
+.shell-trigger svg,
 .composer-select-option svg {
   flex-shrink: 0;
 }
@@ -5077,7 +5085,7 @@ select option:where(:not([data-surface^='monaco'] *)) {
   }
 }
 /* About the width the full row needs with long names; any narrower, it cuts them. */
-@container (max-width: 720px) {
+@container (max-width: 800px) {
   .composer-toolbar {
     grid-template-columns: var(--composer-control) minmax(0, 1fr) auto var(--composer-control);
   }
@@ -5085,7 +5093,8 @@ select option:where(:not([data-surface^='monaco'] *)) {
     display: inline-flex;
   }
   .composer-toolbar > .composer-settings-button,
-  .composer-selectors > :is(.permission-trigger, .profile-trigger, .project-trigger) {
+  .composer-selectors
+    > :is(.permission-trigger, .profile-trigger, .project-trigger, .shell-trigger) {
     display: none;
   }
 }

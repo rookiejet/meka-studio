@@ -1,6 +1,7 @@
 import type { Schema } from '../api/client';
 import type { Gateway } from '../api/gateway';
-import { canonicalWsl, isRoot, isWindows, within } from '../files/paths';
+import { canonicalWsl, isRoot, isWindows, isWslPath, within } from '../files/paths';
+import type { SessionShell } from '../components/ui/session-shells';
 import { compareNames, isFolder } from '../files/tree-model';
 
 type Entry = Gateway['Entry'];
@@ -30,6 +31,36 @@ export function recentDirectories(
   return [...directories];
 }
 
+/**
+ * The shell a session opened with `directory` settles on, for a new conversation's picker:
+ * a WSL directory takes a WSL shell, a native one takes `host`, and no folder names
+ * leaves the pick unset. `picked` is what the user named themselves: it stands over both,
+ * so picking `wsl` and then a Windows folder keeps the ask rather than silently settling
+ * on `host` behind it.
+ */
+export function shellForDirectory(directory: string, picked: string): string {
+  if (picked) return picked;
+  return isWslPath(directory) ? 'wsl' : '';
+}
+
+/**
+ * What a new conversation's session is created with, now that a folder pick may have changed
+ * the shell it settles on: the folder as picked, and a shell only where the pick names one —
+ * an explicitly picked shell, or the `wsl` a WSL folder settles on, never a native folder's
+ * implicit `host`. Sending the settlement with the folder keeps the pair Meka joins itself:
+ * a `wsl` shell over a native folder is refused by its door, and its own turn-1 context
+ * would then name the native folder under a WSL shell, as `shell_execute` requires a WSL start.
+ */
+export function newSessionSetup(
+  settings: { workingDirectory: string; shell: string },
+  settled: string,
+): { workingDirectory: string | undefined; shell: SessionShell | undefined } {
+  return {
+    workingDirectory: settings.workingDirectory.trim() || undefined,
+    shell: (settings.shell || settled || undefined) as SessionShell | undefined,
+  };
+}
+
 /** Splits a server path into its final component and the directory containing it. */
 export function directoryLabel(path: string) {
   const trimmed = trimSeparators(path);
@@ -44,6 +75,15 @@ export function directoryLabel(path: string) {
 
 export function sameDirectory(a: string, b: string) {
   return trimSeparators(a) === trimSeparators(b);
+}
+
+/**
+ * `path` in the one spelling Meka persists for a WSL directory, `\\wsl.localhost\<distro>\…`,
+ * whatever alias it came by (`\\wsl$\…`, `//wsl.localhost/…`); a native path goes on as it came.
+ * A chooser's pick is named this way so the settlement meets the spelling the row will carry.
+ */
+export function canonicalWslDirectory(path: string): string {
+  return isWslPath(path) ? canonicalWsl(path) : path;
 }
 
 /**

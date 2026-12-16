@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Breaking:** `GET /api/files/roots` answers an object: typed roots, WSL shares among them.
+- The session shell beside Send: `host`, the native WSL shell (`wsl`), or the bounded WSL runner (`managed`), also under Settings. A WSL folder now opens on `wsl`; pick `managed` for the bounded runner.
 - Files browses a WSL distribution's share read-only, if found; writes stay native.
 - The directory picker offers Meka's advertised WSL distribution, where the filesystem is shared.
 - The Tools tab lists a tool's command routes — selector, alias, and what each requires.

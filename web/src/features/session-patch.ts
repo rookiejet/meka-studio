@@ -4,7 +4,7 @@ import type { Schema } from '../api/client';
 export function sessionPatch(
   initial: Pick<
     Schema['SessionResponse'],
-    'working_directory' | 'project' | 'approvals' | 'permission' | 'profile'
+    'working_directory' | 'project' | 'approvals' | 'permission' | 'profile' | 'shell'
   >,
   draft: {
     workingDirectory: string;
@@ -12,6 +12,8 @@ export function sessionPatch(
     approvals: boolean;
     permission: string | null | undefined;
     profile: string;
+    /** The picked shell; blank when the session's record stated none to pick from. */
+    shell: string | null | undefined;
   },
 ): Schema['PatchSessionRequest'] {
   return {
@@ -19,6 +21,7 @@ export function sessionPatch(
       ? { permission: draft.permission }
       : {}),
     ...(draft.profile !== initial.profile ? { profile: draft.profile } : {}),
+    ...(draft.shell && draft.shell !== initial.shell ? { shell: draft.shell } : {}),
     ...(draft.workingDirectory !== (initial.working_directory ?? '')
       ? { working_directory: draft.workingDirectory }
       : {}),
