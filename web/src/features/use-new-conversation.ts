@@ -3,6 +3,7 @@ import { useConnection, useRuntime } from '../connections/context';
 import { UncertainMutationError, type Schema } from '../api/client';
 import type { ComposerOptions } from '../session/controller';
 import { emptyComposerOptions, remainingComposerOptions } from '../session/composer-options';
+import { shellForDirectory } from './working-directory';
 
 export interface NewSessionSettings {
   workingDirectory: string;
@@ -10,10 +11,18 @@ export interface NewSessionSettings {
   project: string;
   permission: string;
   approvals: string;
+  /**
+   * The shell a new session runs its commands in, as picked here. Empty names no pick: the folder
+   * settles it (`wsl` for a WSL folder, none — Meka's default — for a native one), and the pick
+   * shows that settlement without becoming one, so changing the folder re-settles it.
+   */
+  shell: string;
 }
 
 /** What a new session has, whatever it is set up like: a folder, or a project, '' for none. */
-export type NewSessionSetup = Partial<Pick<NewSessionSettings, 'workingDirectory' | 'project'>>;
+export type NewSessionSetup = Partial<
+  Pick<NewSessionSettings, 'workingDirectory' | 'project' | 'shell'>
+>;
 
 /**
  * The folder a new conversation works in: the one `chosen`, else Meka's default, else the home
@@ -34,6 +43,7 @@ const serverDefaults: NewSessionSettings = {
   project: '',
   permission: '',
   approvals: '',
+  shell: '',
 };
 
 export function useNewConversation(onCreated: (id: string) => void) {
@@ -62,13 +72,17 @@ export function useNewConversation(onCreated: (id: string) => void) {
     setError(undefined);
     let session: Schema['SessionResponse'];
     try {
+      // The shell sent with the folder is the one the folder settles on where none was picked —
+      // `wsl` for a WSL folder — so the pair Meka admits cannot disagree, and a native folder
+      // still sends none, leaving Meka's configured default to settle it.
+      const folder = settings.workingDirectory.trim();
+      const shell = settings.shell || (folder ? shellForDirectory(folder, '') : '');
       session = await api.mutate<Schema['SessionResponse']>('POST', '/v1/sessions', {
-        ...(settings.workingDirectory.trim()
-          ? { working_directory: settings.workingDirectory.trim() }
-          : {}),
+        ...(folder ? { working_directory: folder } : {}),
         ...(settings.profile ? { profile: settings.profile } : {}),
         ...(settings.project ? { project: settings.project } : {}),
         ...(settings.permission ? { permission: settings.permission } : {}),
+        ...(shell ? { shell } : {}),
         ...(settings.approvals ? { approvals: settings.approvals === 'true' } : {}),
         capabilities: {
           // Reasoning renders collapsed, so there is no reason to withhold it from this client.
@@ -141,10 +155,12 @@ export function useNewConversation(onCreated: (id: string) => void) {
             project: session.project,
             permission: session.permission ?? '',
             approvals: String(session.approvals),
+            shell: session.shell ?? '',
           }
         : serverDefaults),
       ...(setup.workingDirectory ? { workingDirectory: setup.workingDirectory } : {}),
       ...(setup.project !== undefined ? { project: setup.project } : {}),
+      ...(setup.shell !== undefined ? { shell: setup.shell } : {}),
     });
     if (!controller) return;
     // A skill goes with the message it was picked for, so it is not carried over.

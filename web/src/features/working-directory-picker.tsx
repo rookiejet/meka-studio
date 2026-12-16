@@ -42,6 +42,7 @@ import {
 import { RootsMenu } from './roots-menu';
 import {
   directoryLabel,
+  canonicalWslDirectory,
   folderChoices,
   fromHome,
   hasFolder,
@@ -135,22 +136,25 @@ export function WorkingDirectoryField({
 }
 
 /**
- * What the chooser knows of WSL: the distribution Meka advertises, offered only where Studio and
- * Meka are known to see one filesystem and Studio can list that distribution's share. Everything
- * else stays paste-only, for Meka to validate.
+ * What the chooser knows of WSL: the one distribution Meka's `[shell.wsl]` target admits to,
+ * offered where Studio and Meka are known to see one filesystem and Studio can list that
+ * distribution's share. Browsing is not choosing: a share of another distribution can be listed
+ * to look, but choosing it names a working directory the server will refuse — so the chooser
+ * offers only the admitted distribution as a place to pick, where the Files browser's roots
+ * menu offers everything it can list.
  */
 function useWslOffer(): { offered: boolean; distribution: string | undefined } {
-  const distribution = useConnection().info?.working_directory_targets?.wsl?.distribution;
+  const advertised = useConnection().info?.working_directory_targets?.wsl?.distribution;
   const desktop = useDesktopApp();
   const status = useGateway<Gateway['StatusView']>('/api/status');
   const roots = useGateway<Gateway['Roots']>('/api/files/roots');
   const shared = desktop || (status.data?.features.shared_filesystem ?? false);
   const reachable =
-    roots.data?.roots.some((root) => root.kind === 'wsl' && root.distribution === distribution) ??
+    roots.data?.roots.some((root) => root.kind === 'wsl' && root.distribution === advertised) ??
     false;
   return {
-    offered: wslOffered({ advertised: distribution, reachable, shared }),
-    distribution,
+    offered: wslOffered({ advertised, reachable, shared }),
+    distribution: advertised,
   };
 }
 
@@ -265,7 +269,11 @@ function DirectoryChooser({
   }, [activeId]);
 
   function choose(path: string) {
-    if (path !== value.trim()) onChange(path);
+    // A WSL folder is named in the one spelling Meka persists, whatever alias the listing or
+    // a recent row carried: `\\wsl$\\…` and `//wsl.localhost/…` classify the same, but the
+    // next settlement — and the prompt's own scope line — read the canonical form.
+    const picked = canonicalWslDirectory(path);
+    if (picked !== value.trim()) onChange(picked);
     setOpen(false);
   }
   /** Shows the folders in `path`. */
@@ -449,14 +457,7 @@ function DirectoryChooser({
                 >
                   <ArrowUp size={14} />
                 </Button>
-                {shown && (
-                  <RootsMenu
-                    path={shown}
-                    onGo={show}
-                    includeWsl={wsl.offered}
-                    wslDistribution={wsl.distribution}
-                  />
-                )}
+                {shown && <RootsMenu path={shown} onGo={show} includeWsl={wsl.offered} />}
                 {shown && <PathTrail path={shown} onGo={show} />}
               </div>
               {failed && (

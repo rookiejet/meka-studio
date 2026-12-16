@@ -179,7 +179,7 @@ Meka Studio requires Meka 0.98.0 or newer and refuses older servers when it conn
 
 0.97.2 changes no shape either: its schema too differs from 0.97.0's only in its version. It no longer skips `schedule.fired` when a session takes a fire before the fire is announced.
 
-0.97.3 changes nothing in the HTTP API.
+0.97.3 changes nothing in the HTTP API. This fork's 0.97.3 adds the session shell: every session states the shell it runs its commands in (`host` or `wsl`) as `shell`, creation takes it, and a `PATCH` moves a running session onto another while it is idle. A session opened, moved, or forked into a WSL working directory takes the native `wsl` shell; the interface sends no shell unless one is picked, so Meka settles it from the directory over its configured default. The export archive is format 33. The capture also states `scope` on memories, which this interface does not surface yet.
 
 0.98.0 changes no shape: its schema differs from 0.97.0's only in its version and descriptions. It takes these, which the Providers page offers, and the client therefore requires it. The baseline is this fork's own Meka at 0.98.0. Against upstream 0.98.0 it adds the working-directory discovery fields, the command routes a tool offers and the headers a session may reach SSH targets through, answers a task stop's `202` without a body, and takes request headers as written on accounts and profiles, naming them back as `header_keys`. The interface surfaces the discovery fields and the routes; the headers ride the generated types only, until Providers teaches them:
 

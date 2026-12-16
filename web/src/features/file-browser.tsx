@@ -88,6 +88,7 @@ import { treeMeasures } from './file-tree-measures';
 import { Branch } from './git-branch';
 import { useGitRefresh } from './git-status';
 import { RootsMenu } from './roots-menu';
+import { canonicalWslDirectory } from './working-directory';
 import { useDarkTheme } from '../components/theme';
 import { fileIconName, folderIconName, iconUrl } from '../files/icons';
 
@@ -1294,7 +1295,14 @@ function FolderItems({
       )}
       <Item
         className="menu-item"
-        onSelect={() => navigation.newSession({ workingDirectory: path })}
+        onSelect={() =>
+          navigation.newSession({
+            workingDirectory: canonicalWslDirectory(path),
+            // A WSL folder settles on its native shell, named here so the session opens on the
+            // pair the folder implies rather than wherever the last conversation left the pick.
+            ...(wsl ? { shell: 'wsl' } : {}),
+          })
+        }
       >
         <MessageSquarePlus size={14} />
         New session here
