@@ -22,7 +22,7 @@ export function RootsMenu({
   path,
   onGo,
   includeWsl = true,
-  wslDistribution,
+  wslDistributions,
 }: {
   path: string;
   onGo: (path: string) => void;
@@ -33,10 +33,10 @@ export function RootsMenu({
    */
   includeWsl?: boolean;
   /**
-   * The one distribution to offer, when a chooser names the distro Meka advertises; every
+   * The distributions to offer, when a chooser names the distros Meka advertises; every
    * distribution's share when it is left out.
    */
-  wslDistribution?: string | undefined;
+  wslDistributions?: readonly string[] | undefined;
 }) {
   const collisionPadding = useOverlayPadding();
   const roots = useGateway<Roots>(ROOTS);
@@ -44,7 +44,8 @@ export function RootsMenu({
   const shown = all.filter(
     (root) =>
       root.kind !== 'wsl' ||
-      (includeWsl && (!wslDistribution || root.distribution === wslDistribution)),
+      (includeWsl &&
+        (!wslDistributions || wslDistributions.some((name) => root.distribution === name))),
   );
   const wslError = includeWsl ? roots.data?.wsl_error : undefined;
   if (shown.length < 2 && !wslError) return null;

@@ -3328,11 +3328,12 @@ export interface components {
       priority?: number | null;
     };
     /**
-     * @description A working directory is admitted only inside this WSL distribution, and only when the whole
-     *     managed target is enabled.
+     * @description A working directory is admitted only inside one of these WSL distributions, and only when
+     *     the whole managed target is enabled. Each session runs in the distribution its own
+     *     directory names.
      */
     WslDirectoryTarget: {
-      distribution: string;
+      distributions: string[];
     };
   };
   responses: never;

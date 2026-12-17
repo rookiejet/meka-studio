@@ -7254,9 +7254,9 @@
       },
       "WslDirectoryTarget": {
         "type": "object",
-        "description": "A working directory is admitted only inside this WSL distribution, and only when the whole\nmanaged target is enabled.",
-        "required": ["distribution"],
-        "properties": { "distribution": { "type": "string" } }
+        "description": "A working directory is admitted only inside one of these WSL distributions, and only when\nthe whole managed target is enabled. Each session runs in the distribution its own\ndirectory names.",
+        "required": ["distributions"],
+        "properties": { "distributions": { "type": "array", "items": { "type": "string" } } }
       }
     },
     "securitySchemes": {

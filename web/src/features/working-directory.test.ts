@@ -261,16 +261,21 @@ describe('session shell settlement', () => {
 });
 
 describe('WSL directories', () => {
-  it('offers the advertised distribution only where the filesystem is known shared', () => {
+  it('offers the advertised distributions only where the filesystem is known shared', () => {
     const offer = (parts: Partial<Parameters<typeof wslOffered>[0]>) =>
-      wslOffered({ advertised: 'Ubuntu', reachable: true, shared: true, ...parts });
+      wslOffered({
+        advertised: ['Ubuntu', 'Debian'],
+        reachable: true,
+        shared: true,
+        ...parts,
+      });
     expect(offer({})).toBe(true);
     // The knowledge is the deployment's, not the listing's: a share that happens to list under
     // the same name is not co-location.
     expect(offer({ shared: false })).toBe(false);
     expect(offer({ reachable: false })).toBe(false);
     expect(offer({ advertised: undefined })).toBe(false);
-    expect(offer({ advertised: '' })).toBe(false);
+    expect(offer({ advertised: [] })).toBe(false);
   });
 
   it('encodes a POSIX path inside a distribution as the one UNC spelling', () => {
