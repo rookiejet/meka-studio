@@ -147,7 +147,7 @@ export function fromHome(path: string, home: string | undefined): string {
 
 /**
  * Whether the chooser may offer a WSL distribution as where a session will run. The distro must
- * be the one Meka advertises and Studio must be able to list its share — and Studio and Meka must
+ * be one Meka advertises and Studio must be able to list its share — and Studio and Meka must
  * be known to see one filesystem, which the desktop app knows of its sidecar and a standalone
  * deployment has its operator confirm. A listing that happens to name the same distribution is
  * not that knowledge; without it a WSL directory is paste-only, for Meka to validate.
@@ -157,14 +157,14 @@ export function wslOffered({
   reachable,
   shared,
 }: {
-  /** The distribution Meka's discovery names, if any. */
-  advertised: string | undefined;
-  /** Whether Studio lists that distribution's share among its roots. */
+  /** The distributions Meka's discovery names, if any. */
+  advertised: readonly string[] | undefined;
+  /** Whether Studio lists the share of a distribution it is offered, among its roots. */
   reachable: boolean;
   /** Whether Studio and Meka are known to see one filesystem. */
   shared: boolean;
 }): boolean {
-  return Boolean(advertised) && reachable && shared;
+  return Boolean(advertised?.length) && reachable && shared;
 }
 
 /**

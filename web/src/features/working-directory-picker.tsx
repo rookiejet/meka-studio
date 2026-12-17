@@ -136,25 +136,26 @@ export function WorkingDirectoryField({
 }
 
 /**
- * What the chooser knows of WSL: the one distribution Meka's `[shell.wsl]` target admits to,
- * offered where Studio and Meka are known to see one filesystem and Studio can list that
- * distribution's share. Browsing is not choosing: a share of another distribution can be listed
- * to look, but choosing it names a working directory the server will refuse — so the chooser
- * offers only the admitted distribution as a place to pick, where the Files browser's roots
- * menu offers everything it can list.
+ * What the chooser knows of WSL: the distributions Meka's `[shell.wsl]` target admits, offered
+ * where Studio and Meka are known to see one filesystem and Studio can list one of their
+ * shares. Browsing is not choosing: a share of another distribution can be listed to look, but
+ * choosing it names a working directory the server will refuse — so the chooser offers only
+ * the admitted distributions as places to pick, where the Files browser's roots menu offers
+ * everything it can list.
  */
-function useWslOffer(): { offered: boolean; distribution: string | undefined } {
-  const advertised = useConnection().info?.working_directory_targets?.wsl?.distribution;
+function useWslOffer(): { offered: boolean; distributions: readonly string[] | undefined } {
+  const advertised = useConnection().info?.working_directory_targets?.wsl?.distributions;
   const desktop = useDesktopApp();
   const status = useGateway<Gateway['StatusView']>('/api/status');
   const roots = useGateway<Gateway['Roots']>('/api/files/roots');
   const shared = desktop || (status.data?.features.shared_filesystem ?? false);
   const reachable =
-    roots.data?.roots.some((root) => root.kind === 'wsl' && root.distribution === advertised) ??
-    false;
+    roots.data?.roots.some(
+      (root) => root.kind === 'wsl' && advertised?.some((name) => root.distribution === name),
+    ) ?? false;
   return {
     offered: wslOffered({ advertised, reachable, shared }),
-    distribution: advertised,
+    distributions: advertised,
   };
 }
 
