@@ -6,9 +6,7 @@ use std::{
     time::Duration,
 };
 
-use tokio::process::Command;
-
-use super::{Git, GitError, MAX_CHANGES, Output, run, run_with};
+use super::{Git, GitError, MAX_CHANGES, Output};
 
 /// How long an answer waits for staging or committing, which a commit's hooks may make long: git
 /// goes on after it, to its end.
@@ -32,7 +30,7 @@ impl Git {
             "--pathspec-from-file=-",
             "--pathspec-file-nul",
         ]);
-        finished(&repo, run_to_end(command, input).await)
+        finished(&repo, self.run_to_end(command, input).await)
     }
 
     /// Unstages `paths`, as [`Self::stage`] takes them: the index takes them back as the last
@@ -48,7 +46,7 @@ impl Git {
             command.args(["rm", "--cached", "-r", "-q", "--ignore-unmatch"]);
         }
         command.args(["--pathspec-from-file=-", "--pathspec-file-nul"]);
-        finished(&repo, run_to_end(command, input).await)
+        finished(&repo, self.run_to_end(command, input).await)
     }
 
     /// Commits what is staged, with `message`; with `tracked`, every change to a file git already
@@ -76,7 +74,7 @@ impl Git {
         }
         finished(
             &repo,
-            run_to_end(command, message.as_bytes().to_vec()).await,
+            self.run_to_end(command, message.as_bytes().to_vec()).await,
         )
     }
 
@@ -84,7 +82,8 @@ impl Git {
     async fn has_commit(&self, repo: &Path) -> Result<bool, GitError> {
         let mut command = self.reading(Some(repo), &[]);
         command.args(["rev-parse", "-q", "--verify", "HEAD^{commit}"]);
-        let output = run(command)
+        let output = self
+            .ran(command)
             .await
             .map_err(|detail| GitError::Failed(repo.display().to_string(), detail))?;
         match output.status.code() {
@@ -95,21 +94,41 @@ impl Git {
     }
 }
 
-/// Runs `command`, given `input`, to its end, apart from the request that asked for it: git
-/// stopped part way, as dropping a request given up on would stop it, could leave the index
-/// locked, or a commit's hooks half done. The answer waits for it at most [`WRITE_TIMEOUT`].
-async fn run_to_end(mut command: Command, input: Vec<u8>) -> Result<Output, String> {
-    command.kill_on_drop(false);
-    let running = tokio::spawn(run_with(command, Some(input), None));
-    match tokio::time::timeout(WRITE_TIMEOUT, running).await {
-        Ok(ran) => ran.map_err(|error| error.to_string())?,
-        Err(_) => Err(format!(
-            "git is still at it after {} minutes, and goes on to its end",
-            WRITE_TIMEOUT.as_secs() / 60
-        )),
+impl Git {
+    /// Runs `invocation`, given `input` to read, to its end, apart from the request that asked
+    /// for it: git stopped part way, as dropping a request given up on would stop it, could
+    /// leave the index locked, or a commit's hooks half done. The answer waits for it at the
+    /// run's own deadline — [`WRITE_TIMEOUT`], past a distribution's starting where there is
+    /// one — and git goes on to its end past it.
+    async fn run_to_end(
+        &self,
+        invocation: super::Invocation,
+        input: Vec<u8>,
+    ) -> Result<Output, String> {
+        let has_input = !input.is_empty();
+        let ask = match &invocation.guest {
+            Some(_) => WRITE_TIMEOUT + super::WSL_START_TIMEOUT,
+            None => WRITE_TIMEOUT,
+        };
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let owned = self.owned();
+        let detached = tokio::spawn(async move {
+            let ran = owned
+                .ran_with_timeout(invocation, input, WRITE_TIMEOUT, has_input)
+                .await;
+            let _ = sender.send(());
+            ran
+        });
+        let _ = receiver.await;
+        match tokio::time::timeout(ask, detached).await {
+            Ok(ran) => ran.map_err(|error| error.to_string())?,
+            Err(_) => Err(format!(
+                "git is still at it after {} minutes, and goes on to its end",
+                WRITE_TIMEOUT.as_secs() / 60
+            )),
+        }
     }
 }
-
 /// `paths` as git reads them from its input, each ended with a NUL; refused where there are none,
 /// too many, or one could name something outside the repository or break the list.
 fn pathspecs(paths: &[String]) -> Result<Vec<u8>, GitError> {

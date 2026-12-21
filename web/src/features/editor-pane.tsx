@@ -52,7 +52,7 @@ import {
   relative,
   separator,
 } from '../files/paths';
-import { useFolderWatches } from '../files/watch';
+import { useFolderWatches, watchedFolders } from '../files/watch';
 import { useEditorStore, useEditorZoom } from '../editor/use-editor';
 import {
   CompareSurface,
@@ -135,7 +135,10 @@ export function EditorPane({
     setTimeout(() => (dragged.current = false));
   }
   // Changes to the open files' folders are looked at for the files themselves.
-  useFolderWatches(store.folders(place), (folder) => void store.folderChanged(folder));
+  useFolderWatches(
+    watchedFolders(store.folders(place)),
+    (folder) => void store.folderChanged(folder),
+  );
   const terminals = tabs.keys.flatMap((key) => {
     const id = terminalOf(key);
     return id === undefined ? [] : [id];

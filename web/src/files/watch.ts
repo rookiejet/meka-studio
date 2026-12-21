@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import { ApiError } from '../api/client';
 import type { FeedChannel } from '../api/feed-channel';
 import { useRuntime } from '../connections/context';
-import { canonicalWsl, isWslPath } from './paths';
 
 /** How long a dropped stream waits before following the folders again, at first and at most. */
 const RETRY_MS = 1000;
@@ -220,11 +219,12 @@ function watcherFor(feeds: FeedChannel) {
 }
 
 /**
- * Which of `paths` are followed for changes, and which wait to be refreshed by hand: a WSL
- * distribution's share is not watched, and folders here are followed as they always have been.
+ * Which of `paths` are followed for changes: every folder given, a WSL distribution's share
+ * among them, as the server follows it over the share. Nothing here waits to be refreshed
+ * by hand on that account.
  */
 export function watchedFolders(paths: readonly string[]): string[] {
-  return paths.filter((path) => !isWslPath(canonicalWsl(path)));
+  return [...paths];
 }
 
 /** Calls `onChange` whenever the folder `path` may have changed: see {@link FolderWatcher}. */

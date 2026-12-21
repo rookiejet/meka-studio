@@ -209,7 +209,7 @@ it('follows the first folders it may, without opening again for those past them'
   expect(past).not.toHaveBeenCalled();
 });
 
-it('follows the folders of this machine alone, leaving a WSL share to be refreshed by hand', () => {
+it('follows every folder given, a WSL share among them, as the server follows it', () => {
   expect(
     watchedFolders([
       'C:\\src\\meka-studio',
@@ -219,7 +219,14 @@ it('follows the folders of this machine alone, leaving a WSL share to be refresh
       '\\\\wsl.localhost\\UBUNTU\\Home\\a ',
       '\\\\fileserver\\share\\docs',
     ]),
-  ).toEqual(['C:\\src\\meka-studio', '/srv/build', '\\\\fileserver\\share\\docs']);
+  ).toEqual([
+    'C:\\src\\meka-studio',
+    '/srv/build',
+    '\\\\wsl.localhost\\Ubuntu 24.04\\home\\dev\\Build Tools',
+    '\\\\wsl$\\VoidLinux-glibc\\root',
+    '\\\\wsl.localhost\\UBUNTU\\Home\\a ',
+    '\\\\fileserver\\share\\docs',
+  ]);
 });
 
 it('keeps the folders of this machine exactly as they are written', () => {

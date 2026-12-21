@@ -19,6 +19,12 @@
 //!
 //! Staging and committing are asked for by hand, and run as git does from a terminal: the
 //! repository's filters and hooks with them.
+//!
+//! A repository within a WSL distribution's share is read and written by that distribution's
+//! own git, run inside it through `wsl.exe`: the host's git over the share knows neither the
+//! guest's ownership, which would refuse the repository as another's, nor its file modes, and
+//! a `safe.directory` for it would have to name each repository in turn. The same blanking and
+//! the same limits apply there as here.
 
 mod history;
 mod lines;
@@ -43,13 +49,20 @@ use tokio::{
 };
 use utoipa::ToSchema;
 
-use crate::{error::ApiError, files};
+use crate::{
+    error::ApiError,
+    files::{self, wsl},
+};
 
 /// The oldest git with all that is used here: `GIT_CONFIG_COUNT` came in 2.31.
 const MIN_VERSION: (u32, u32) = (2, 31);
 
 /// How long git may take to read a repository's status.
 const TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long a run through `wsl.exe` may take to start the distribution before git's own
+/// timeout takes over: starting one can take the while it takes to boot.
+pub(super) const WSL_START_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The most changes told. Past it, none are, rather than some of them.
 pub(crate) const MAX_CHANGES: usize = 10_000;
@@ -204,6 +217,8 @@ pub(crate) struct Git {
     /// Set for git as it runs, after what Meka Studio was started with is let go of: tests point
     /// it at a config of their own.
     env: Vec<(OsString, OsString)>,
+    /// Each distribution whose git was found there and new enough, or not: asked once.
+    guests: Mutex<HashMap<String, bool>>,
 }
 
 impl Git {
@@ -217,17 +232,34 @@ impl Git {
             available: OnceCell::new(),
             repos: Mutex::new(HashMap::new()),
             env,
+            guests: Mutex::new(HashMap::new()),
         }
     }
 
-    /// Whether git is there and new enough.
-    pub(crate) async fn available(&self) -> bool {
+    /// This git, owned for a run apart from its asking request: what a run needs of it, shared,
+    /// while the status each repository keeps stays behind.
+    pub(crate) fn owned(&self) -> std::sync::Arc<Git> {
+        std::sync::Arc::new(Git {
+            available: OnceCell::new(),
+            repos: Mutex::new(HashMap::new()),
+            env: self.env.clone(),
+            guests: Mutex::new(HashMap::new()),
+        })
+    }
+
+    /// Whether git is there and new enough: the host's, where `at` is within no distribution's
+    /// share, and that distribution's where it is. Asked of the host once; of a distribution
+    /// once each.
+    pub(crate) async fn available(&self, at: &Path) -> bool {
+        if let Some(distribution) = self.guest_distro(at) {
+            return self.guest_available_distro(&distribution).await;
+        }
         *self
             .available
             .get_or_init(|| async {
                 let mut command = self.reading(None, &[]);
                 command.arg("--version");
-                match run(command).await {
+                match run(command.command()).await {
                     Ok(output) if output.status.success() => {
                         new_enough(&String::from_utf8_lossy(&output.stdout))
                     }
@@ -237,12 +269,50 @@ impl Git {
             .await
     }
 
-    /// The repository the folder `folder` is in: the nearest folder holding a `.git`, from
-    /// `folder` up. None where git is not there to read it.
-    pub(crate) async fn repository_of(&self, folder: PathBuf) -> Option<PathBuf> {
-        if !self.available().await {
-            return None;
+    /// Whether `git --version` run through `wsl.exe` in `distribution` is there and new
+    /// enough, asked once for each distribution and kept.
+    async fn guest_available_distro(&self, distribution: &str) -> bool {
+        {
+            let guests = self.guests.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(found) = guests.get(distribution) {
+                return *found;
+            }
         }
+        let mut command = Command::new("wsl.exe");
+        command
+            .args(["-d", distribution, "--", "git", "--version"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        #[cfg(windows)]
+        {
+            /// Keeps wsl.exe from opening a console window.
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        let running = tokio::spawn(run_with(command, None, Some(WSL_START_TIMEOUT)));
+        let found = match tokio::time::timeout(WSL_START_TIMEOUT + TIMEOUT, running).await {
+            Ok(Ok(Ok(output))) if output.status.success() => {
+                new_enough(&String::from_utf8_lossy(&output.stdout))
+            }
+            _ => false,
+        };
+        self.guests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(distribution.to_owned(), found);
+        found
+    }
+
+    fn guest_distro(&self, at: &Path) -> Option<String> {
+        wsl::distribution(at).map(|named| named.to_string_lossy().into_owned())
+    }
+
+    /// The repository the folder `folder` is in: the nearest folder holding a `.git`, from
+    /// `folder` up. This only looks at `.git` — over a distribution's share as here — and runs
+    /// nothing; whether the repository can then be read is [`Self::check`]'s to ask.
+    pub(crate) async fn repository_of(&self, folder: PathBuf) -> Option<PathBuf> {
         tokio::task::spawn_blocking(move || {
             folder
                 .ancestors()
@@ -302,7 +372,7 @@ impl Git {
         let mut command = self.reading(Some(&repo), &[]);
         command.args(["--literal-pathspecs", "ls-tree", "-z", "-l", "--full-tree"]);
         command.args([commit, "--", path]);
-        let listed = run(command).await.map_err(failed)?;
+        let listed = self.ran(command).await.map_err(failed)?;
         if listed.capped || !listed.status.success() {
             return Err(failed(listed.error()));
         }
@@ -335,7 +405,7 @@ impl Git {
         }
         let mut command = self.reading(Some(&repo), &[]);
         command.args(["cat-file", "blob", id]);
-        let read = run(command).await.map_err(failed)?;
+        let read = self.ran(command).await.map_err(failed)?;
         if read.capped || !read.status.success() {
             return Err(failed(read.error()));
         }
@@ -350,9 +420,10 @@ impl Git {
         })
     }
 
-    /// Whether git is there to read the repository whose folder is `repo`.
+    /// Whether git is there to read the repository whose folder is `repo`: the host's, or where
+    /// `repo` is within a distribution's share, that distribution's.
     async fn check(&self, repo: &Path) -> Result<(), GitError> {
-        if !self.available().await {
+        if !self.available(repo).await {
             return Err(GitError::Unavailable);
         }
         let checked = repo.to_path_buf();
@@ -390,7 +461,7 @@ impl Git {
             "--ignored=matching",
             "--ignore-submodules=dirty",
         ]);
-        let output = run(command).await.map_err(failed)?;
+        let output = self.ran(command).await.map_err(failed)?;
         if !output.capped && !output.status.success() {
             return Err(failed(output.error()));
         }
@@ -413,7 +484,8 @@ impl Git {
     async fn programs_to_blank(&self, repo: &Path) -> Result<Vec<(String, String)>, GitError> {
         let mut command = self.reading(Some(repo), &[]);
         command.args(["config", "--show-scope", "-z", "--get-regexp", PROGRAMS]);
-        let output = run(command)
+        let output = self
+            .ran(command)
             .await
             .map_err(|detail| GitError::Failed(repo.display().to_string(), detail))?;
         // 1 is for none set.
@@ -428,16 +500,189 @@ impl Git {
 
     /// git, run in `repo` with `config` set to read: as [`Self::writing`] runs it, and let fetch
     /// nothing, so a partial clone runs no program its remote names for what it lacks.
-    fn reading(&self, repo: Option<&Path>, config: &[(String, String)]) -> Command {
-        let mut command = self.writing(repo, config);
-        command.env("GIT_ALLOW_PROTOCOL", "");
+    fn reading(&self, repo: Option<&Path>, config: &[(String, String)]) -> Invocation {
+        let mut invocation = self.writing(repo, config);
+        invocation.env("GIT_ALLOW_PROTOCOL", "");
+        invocation
+    }
+
+    async fn ran(&self, invocation: Invocation) -> Result<Output, String> {
+        self.ran_with_timeout(invocation, Vec::new(), TIMEOUT, false)
+            .await
+    }
+
+    /// Runs `invocation` with `input` to read, to completion or at one deadline: `timeout`
+    /// after a distribution's own starting — [`WSL_START_TIMEOUT`] — where the repository is
+    /// within one's share, and `timeout` itself here. Writes go this way too, each as from a
+    /// terminal, hooks and filters with them, and a distribution's repository is written by
+    /// its own git as it is read by it. `input` is itself where there is any of it to read.
+    async fn ran_with_timeout(
+        &self,
+        invocation: Invocation,
+        input: Vec<u8>,
+        timeout: Duration,
+        has_input: bool,
+    ) -> Result<Output, String> {
+        match &invocation.guest {
+            Some((distribution, guest)) => {
+                let mut command = self.transport(distribution, guest, &invocation, has_input);
+                command.kill_on_drop(true);
+                #[cfg(windows)]
+                {
+                    /// Keeps wsl.exe from opening a console window.
+                    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                    command.creation_flags(CREATE_NO_WINDOW);
+                }
+                let total = WSL_START_TIMEOUT + timeout;
+                let started = tokio::time::Instant::now();
+                let ran = tokio::spawn(run_with(command, has_input.then_some(input), Some(total)));
+                match tokio::time::timeout_at(started + total, ran).await {
+                    Ok(Ok(result)) => result,
+                    Ok(Err(error)) => Err(error.to_string()),
+                    Err(_) => Err(format!(
+                        "git took longer than {} seconds",
+                        timeout.as_secs()
+                    )),
+                }
+            }
+            None => {
+                run_with(
+                    invocation.command(),
+                    has_input.then_some(input),
+                    Some(timeout),
+                )
+                .await
+            }
+        }
+    }
+
+    /// The `wsl.exe` run that carries `invocation` into `distribution` at `guest`, git there
+    /// under only the environment the invocation itself sets: `env -i`, as [`Self::writing`]
+    /// sets it here, so nothing of this process's `GIT_*` rides along either way. The
+    /// distribution and the guest path are what they are: a name with a space in it is one
+    /// argument, as `wsl.exe` takes it.
+    fn transport(
+        &self,
+        distribution: &str,
+        guest: &str,
+        invocation: &Invocation,
+        stdin: bool,
+    ) -> Command {
+        let mut command = Command::new("wsl.exe");
+        command.args(["-d", distribution, "--", "env", "-i"]);
+        for (name, value) in &invocation.env {
+            command.arg(format!(
+                "{}={}",
+                name.to_string_lossy(),
+                value.to_string_lossy()
+            ));
+        }
+        command.arg("git");
+        for part in &invocation.prefix {
+            command.arg(part);
+        }
+        command.arg("-C").arg(guest);
+        for arg in &invocation.args {
+            command.arg(arg);
+        }
+        let stdin = if stdin { Stdio::piped() } else { Stdio::null() };
+        command
+            .stdin(stdin)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         command
     }
 
     /// git, run in `repo` with `config` set: only what this sets of git's environment, and git
     /// kept from finding another repository than `repo`. What it runs, such as a commit's hooks,
-    /// runs as from a terminal.
-    fn writing(&self, repo: Option<&Path>, config: &[(String, String)]) -> Command {
+    /// runs as from a terminal. Where `repo` is within a distribution's share, the invocation
+    /// carries that distribution and the guest path in place of the share's, and
+    /// [`Self::transport`] runs it there; the ceiling above the repository is the guest's
+    /// parent folder, as here the host's.
+    fn writing(&self, repo: Option<&Path>, config: &[(String, String)]) -> Invocation {
+        let mut invocation = Invocation::default();
+        let config: Vec<(&str, &str)> = [("safe.bareRepository", "explicit")]
+            .into_iter()
+            .chain(
+                config
+                    .iter()
+                    .map(|(key, value)| (key.as_str(), value.as_str())),
+            )
+            .collect();
+        // Set apart from their values, so no name, however written, is read as part of one.
+        invocation.env("GIT_CONFIG_COUNT", config.len().to_string());
+        for (index, (key, value)) in config.iter().enumerate() {
+            invocation.env(format!("GIT_CONFIG_KEY_{index}"), *key);
+            invocation.env(format!("GIT_CONFIG_VALUE_{index}"), *value);
+        }
+        invocation.env("GIT_OPTIONAL_LOCKS", "0");
+        invocation.prefix = vec!["--no-optional-locks".to_owned()];
+        if let Some(repo) = repo {
+            match self.guest_distro(repo) {
+                Some(distribution) => {
+                    let (_, guest) = wsl::guest_path(repo).unwrap_or_default();
+                    let above = guest.rsplit_once('/').map(|(above, _)| above.to_owned());
+                    if let Some(above) = above.filter(|above| !above.is_empty()) {
+                        invocation.env("GIT_CEILING_DIRECTORIES", above);
+                    }
+                    invocation.guest = Some((distribution, guest));
+                }
+                None => {
+                    if let Some(above) = repo.parent() {
+                        invocation.env("GIT_CEILING_DIRECTORIES", above);
+                    }
+                    invocation.args.push("-C".to_owned());
+                    invocation.args.push(repo.to_string_lossy().into_owned());
+                }
+            }
+        }
+        for (name, value) in &self.env {
+            invocation.env(name.clone(), value.clone());
+        }
+        invocation
+    }
+}
+
+/// One git run as it is to be made: its arguments past the repository's own `-C`, the
+/// environment it alone is set, and, where the repository is within a distribution's share,
+/// that distribution and the guest folder in place of the share's. Built as [`Git::writing`]
+/// builds it, then run here or carried there by [`Git::transport`]; the two take the same
+/// arguments and set the same environment either way.
+#[derive(Debug, Default)]
+pub(crate) struct Invocation {
+    /// What precedes the repository's `-C`: `--no-optional-locks`.
+    prefix: Vec<String>,
+    /// What follows the repository's folder: the subcommand and its arguments, each as written.
+    args: Vec<String>,
+    /// The environment set, in the order set, for `env -i` there or the child here.
+    env: Vec<(OsString, OsString)>,
+    /// The distribution and guest folder, where the repository is within a share.
+    guest: Option<(String, String)>,
+}
+
+impl Invocation {
+    /// An argument to follow: the subcommand, its flags and what it names.
+    pub(crate) fn arg(&mut self, arg: impl Into<String>) {
+        self.args.push(arg.into());
+    }
+
+    /// Arguments to follow, each as written.
+    pub(crate) fn args(&mut self, args: impl IntoIterator<Item = impl Into<String>>) {
+        for arg in args {
+            self.arg(arg);
+        }
+    }
+
+    /// One setting of the environment, replacing any of its name already set.
+    pub(crate) fn env(&mut self, name: impl Into<OsString>, value: impl Into<OsString>) {
+        let name = name.into();
+        self.env.retain(|held| held.0 != name);
+        self.env.push((name, value.into()));
+    }
+
+    /// The host's run of it: git with `-C` as written, only this environment set of what this
+    /// process holds.
+    pub(crate) fn command(self) -> Command {
         let mut command = Command::new("git");
         for (name, _) in std::env::vars_os() {
             if name
@@ -448,27 +693,11 @@ impl Git {
                 command.env_remove(name);
             }
         }
-        let config: Vec<(&str, &str)> = [("safe.bareRepository", "explicit")]
-            .into_iter()
-            .chain(
-                config
-                    .iter()
-                    .map(|(key, value)| (key.as_str(), value.as_str())),
-            )
-            .collect();
-        // Set apart from their values, so no name, however written, is read as part of one.
-        command.env("GIT_CONFIG_COUNT", config.len().to_string());
-        for (index, (key, value)) in config.iter().enumerate() {
-            command.env(format!("GIT_CONFIG_KEY_{index}"), key);
-            command.env(format!("GIT_CONFIG_VALUE_{index}"), value);
+        for part in &self.prefix {
+            command.arg(part);
         }
-        command.env("GIT_OPTIONAL_LOCKS", "0");
-        command.arg("--no-optional-locks");
-        if let Some(repo) = repo {
-            if let Some(above) = repo.parent() {
-                command.env("GIT_CEILING_DIRECTORIES", above);
-            }
-            command.arg("-C").arg(repo);
+        for arg in &self.args {
+            command.arg(arg);
         }
         command.envs(self.env.iter().map(|(name, value)| (name, value)));
         command
@@ -485,7 +714,6 @@ impl Git {
         command
     }
 }
-
 /// What git wrote, and how it ended.
 struct Output {
     status: ExitStatus,
@@ -936,7 +1164,7 @@ mod tests {
             ("GIT_CONFIG_GLOBAL".into(), global.into()),
             ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
         ]);
-        git.available().await.then_some(git)
+        git.available(global).await.then_some(git)
     }
 
     /// The commit checked out in `repo`.

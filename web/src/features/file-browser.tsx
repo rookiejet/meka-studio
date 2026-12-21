@@ -296,9 +296,9 @@ export function FileBrowser({
   const batches = useSyncExternalStore(store.subscribe, store.getSnapshot);
   // The server says where a path typed as `~/x` or with `..` is.
   const folder = listing.data?.path ?? root;
-  // Everything shown is within the folder shown. A WSL distribution's share is looked at alone:
-  // nothing is written to it, no shell or git runs there, and what it holds is listed again only
-  // when it is refreshed by hand.
+  // Everything shown is within the folder shown. A WSL distribution's share is looked at alone
+  // for files: nothing is written to it from here, and its folders are followed for changes on
+  // the server as any others are, its git running inside the distribution.
   const wsl = isWslPath(folder);
   // Only a folder that listed is kept, so a mistyped path is not where Files opens next.
   const listed = listing.data?.path;
@@ -365,9 +365,9 @@ export function FileBrowser({
     const listed = listings.get(path);
     return listed && 'entries' in listed ? (listed.repo ?? undefined) : undefined;
   }
-  // Each repository the folders shown are in says how it stands. None stands within a WSL
-  // distribution's share, where no git runs and none is looked for.
-  const repos = wsl ? [] : [...new Set(folders.map(repoOf).filter((repo) => repo !== undefined))];
+  // Each repository the folders shown are in says how it stands, within a WSL distribution's
+  // share as here: its git runs inside the distribution, where its repository lives.
+  const repos = [...new Set(folders.map(repoOf).filter((repo) => repo !== undefined))];
   const statuses = useGatewayAll<GitStatus>(
     GIT_STATUS,
     repos.map((repo) => ({ repo })),
@@ -656,7 +656,8 @@ export function FileBrowser({
             <ChevronsDownUp size={16} />
           </Button>
           {wsl && (
-            // Nothing follows a WSL share for changes: it is listed again here, by hand.
+            // A WSL share is followed for changes on the server as any folder is; this lists
+            // it again at once, by hand, as the menu's refresh does everywhere.
             <Button
               variant="ghost"
               size="icon"
@@ -678,7 +679,7 @@ export function FileBrowser({
             onToggleHidden={() => setHidden(!hidden)}
             onRefresh={refresh}
           />
-          {rootStatus && !wsl && <Branch status={rootStatus} />}
+          {rootStatus && <Branch status={rootStatus} />}
         </div>
       )}
       <input

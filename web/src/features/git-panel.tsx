@@ -32,7 +32,7 @@ import { GIT_STATUS, LETTERS, markWords } from '../files/git';
 import { WriteQueue } from '../files/git-writes';
 import { fileIconName, folderIconName, iconUrl } from '../files/icons';
 import { basename, join, parent, within } from '../files/paths';
-import { useFolderWatches } from '../files/watch';
+import { useFolderWatches, watchedFolders } from '../files/watch';
 import { treeMeasures } from './file-tree-measures';
 import { Branch } from './git-branch';
 import { useGitRefresh } from './git-status';
@@ -233,7 +233,7 @@ function ChangesList({
       ...store.folders(place).filter((folder) => within(folder, repo)),
     ]),
   ];
-  useFolderWatches(followed, () => refresh(repo));
+  useFolderWatches(watchedFolders(followed), () => refresh(repo));
   const everything = stagedOf(changes);
   const total = (lines.data?.files ?? []).reduce<[number, number]>(
     (sum, file) => [sum[0] + (file.added ?? 0), sum[1] + (file.removed ?? 0)],

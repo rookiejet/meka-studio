@@ -9,7 +9,7 @@ use std::{
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use super::{ChangeKind, Git, GitError, MAX_CHANGES, TIMEOUT, run, run_with};
+use super::{ChangeKind, Git, GitError, MAX_CHANGES, TIMEOUT};
 use crate::files;
 
 /// Past this size a file counts as binary, its lines not counted, so one huge file changed does
@@ -70,7 +70,7 @@ impl Git {
             "-M",
         ]);
         command.args([base.as_str(), "--"]);
-        let output = run(command).await.map_err(failed)?;
+        let output = self.ran(command).await.map_err(failed)?;
         if !output.capped && !output.status.success() {
             return Err(failed(output.error()));
         }
@@ -105,7 +105,8 @@ impl Git {
         let failed = |detail: String| GitError::Failed(repo.display().to_string(), detail);
         let mut command = self.reading(Some(repo), &[]);
         command.args(["hash-object", "-t", "tree", "--stdin"]);
-        let output = run_with(command, Some(Vec::new()), Some(TIMEOUT))
+        let output = self
+            .ran_with_timeout(command, Vec::new(), TIMEOUT, true)
             .await
             .map_err(failed)?;
         if !output.status.success() {

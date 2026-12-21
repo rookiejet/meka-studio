@@ -9,7 +9,6 @@ use utoipa::ToSchema;
 use super::{
     ChangeKind, Git, GitError, MAX_CHANGES, is_object_id,
     lines::{BIG_FILE, FileStat, parse_numstat},
-    run,
 };
 
 /// How many commits a page of the history holds.
@@ -89,7 +88,7 @@ impl Git {
         command.arg(format!("--skip={skip}"));
         command.arg(format!("--max-count={}", PAGE + 1));
         command.args([head, "--"]);
-        let output = run(command).await.map_err(failed)?;
+        let output = self.ran(command).await.map_err(failed)?;
         if output.capped || !output.status.success() {
             return Err(failed(output.error()));
         }
@@ -122,7 +121,7 @@ impl Git {
             commit,
             "--",
         ]);
-        let shown = run(command).await.map_err(failed)?;
+        let shown = self.ran(command).await.map_err(failed)?;
         if shown.capped || !shown.status.success() {
             return Err(failed(shown.error()));
         }
@@ -156,7 +155,7 @@ impl Git {
             Some(parent) => command.args([parent.as_str(), id]),
             None => command.args(["--root", id]),
         };
-        let changed = run(command).await.map_err(failed)?;
+        let changed = self.ran(command).await.map_err(failed)?;
         if !changed.capped && !changed.status.success() {
             return Err(failed(changed.error()));
         }

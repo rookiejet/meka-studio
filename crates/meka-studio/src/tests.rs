@@ -997,7 +997,7 @@ async fn roots_are_typed_with_the_native_ones_unchanged() {
 #[tokio::test]
 async fn a_listing_names_its_repository_and_git_says_how_that_stands() {
     let (app, router, _, dir) = meka_studio().await;
-    if !app.git.available().await {
+    if !app.git.available(dir.path()).await {
         return;
     }
     let cookie = sign_in(&router).await;
@@ -1072,7 +1072,7 @@ async fn a_listing_names_its_repository_and_git_says_how_that_stands() {
 #[tokio::test]
 async fn a_file_reads_as_the_commit_asked_for_holds_it() {
     let (app, router, _, dir) = meka_studio().await;
-    if !app.git.available().await {
+    if !app.git.available(dir.path()).await {
         return;
     }
     let cookie = sign_in(&router).await;
@@ -1132,7 +1132,7 @@ async fn a_file_reads_as_the_commit_asked_for_holds_it() {
 #[tokio::test]
 async fn changes_are_staged_committed_and_read_back_from_the_history() {
     let (app, router, _, dir) = meka_studio().await;
-    if !app.git.available().await {
+    if !app.git.available(dir.path()).await {
         return;
     }
     let cookie = sign_in(&router).await;
@@ -1265,6 +1265,103 @@ async fn changes_are_staged_committed_and_read_back_from_the_history() {
     )
     .await;
     assert_eq!(nothing.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_wsl_repository_is_read_staged_and_committed_by_its_distributions_git() {
+    // The real thing, where the machine has a distribution with git in it: a repository made
+    // in that distribution, reached by its share, is read, staged and committed by the
+    // distribution's own git through Studio, as a native repository is by the host's. Where
+    // there is no distribution, or none with git new enough in it, there is nothing to ask.
+    let Ok(installed) = crate::files::wsl::distributions().await else {
+        return;
+    };
+    let Some(distribution) = installed.first() else {
+        return;
+    };
+    let guest_dir = format!("/tmp/meka-studio-wsl-git-test-{}", std::process::id());
+    let setup = format!(
+        "set -e; rm -rf {guest_dir}; mkdir -p {guest_dir}; cd {guest_dir}; \
+         git init -q -b main; git config user.name t; git config user.email t@example.org; \
+         git config commit.gpgsign false; printf 'one\\ntwo\\n' > a.txt; git add -A; \
+         git commit -qm first; printf 'one\\ntwo\\nthree\\n' > a.txt"
+    );
+    let made = std::process::Command::new("wsl.exe")
+        .args(["-d", distribution, "--", "sh", "-c", &setup])
+        .output()
+        .unwrap();
+    if !made.status.success() {
+        return;
+    }
+    let repo = std::path::PathBuf::from(format!(
+        r"\\wsl.localhost\{distribution}{}",
+        guest_dir.replace('/', "\\")
+    ));
+    let git = crate::git::Git::new();
+    async {
+        assert!(
+            git.available(&repo).await,
+            "the distribution's git is there and new enough"
+        );
+        let found = git.repository_of(repo.join("sub")).await;
+        assert_eq!(
+            found.as_deref(),
+            Some(repo.as_path()),
+            "the share names its repository"
+        );
+        let status = git.status(repo.clone()).await.unwrap();
+        assert_eq!(status.branch.as_deref(), Some("main"));
+        assert!(
+            status
+                .changes
+                .iter()
+                .any(|change| change.path == "a.txt"
+                    && change.kind == crate::git::ChangeKind::Modified),
+            "{status:?}"
+        );
+        git.stage(repo.clone(), &["a.txt".to_owned()])
+            .await
+            .unwrap();
+        let status = git.status(repo.clone()).await.unwrap();
+        assert!(
+            status
+                .changes
+                .iter()
+                .any(|change| change.path == "a.txt" && change.staged == crate::git::Staged::All),
+            "{status:?}"
+        );
+        git.commit(repo.clone(), "second", false).await.unwrap();
+        let status = git.status(repo.clone()).await.unwrap();
+        assert!(status.commit.is_some(), "{status:?}");
+        assert!(status.changes.is_empty(), "{status:?}");
+        let history = git
+            .history(repo.clone(), status.commit.as_deref().unwrap(), 0)
+            .await
+            .unwrap();
+        assert_eq!(
+            history.commits.first().map(|c| c.subject.as_str()),
+            Some("second")
+        );
+    }
+    .await;
+    let cleaned = std::process::Command::new("wsl.exe")
+        .args([
+            "-d",
+            distribution,
+            "--",
+            "sh",
+            "-c",
+            &format!("rm -rf {guest_dir}"),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        cleaned.status.success(),
+        "cleaning the guest repository: {}",
+        String::from_utf8_lossy(&cleaned.stderr)
+    );
+    // (assertions above ran)
 }
 
 #[tokio::test]

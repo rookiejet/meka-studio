@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** `GET /api/files/roots` answers an object: typed roots, WSL shares among them.
 - The session shell beside Send: `host` or the native WSL shell (`wsl`), also under Settings. A WSL folder now opens on `wsl`.
-- Files browses a WSL distribution's share read-only, if found; writes stay native.
+- Files browses a WSL distribution's share read-only, if found; writes stay native. Git in one is read and written by the distribution's own git, as a native repository is by the host's, and its folders are followed for changes.
 - The directory picker offers Meka's advertised WSL distribution, where the filesystem is shared.
 - The Tools tab lists a tool's command routes — selector, alias, and what each requires.
 - The desktop app builds against a local Meka: `MEKA_BINARY=<path> just desktop`.

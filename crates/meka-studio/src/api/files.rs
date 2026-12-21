@@ -26,7 +26,7 @@ use crate::{
     error::{ApiError, ApiResult},
     files::{
         Entry, FilesError, Listing, Range, Roots, Saved, Text, UploadView, browse, parse_range,
-        range_reader, resolve, watch::Watching, wsl,
+        range_reader, resolve, watch::Watching,
     },
 };
 
@@ -201,15 +201,14 @@ pub(crate) async fn list(
 ) -> ApiResult<Json<Listing>> {
     let asked = browse(&query.path).await?;
     let mut listing = app.files.list(asked.clone()).await?;
-    // A WSL distribution is its own world: host git knows nothing of its share, and the listing
-    // names no repository rather than guessing at one.
-    if !wsl::is_wsl(&asked) {
-        listing.repo = app
-            .git
-            .repository_of(listing.path.clone().into())
-            .await
-            .map(|repo| repo.display().to_string());
-    }
+    // The repository the folder is in, named alike within a distribution's share: its `.git`
+    // is looked at over the share, and the repository is read and written by the
+    // distribution's own git, as a native one is by the host's.
+    listing.repo = app
+        .git
+        .repository_of(listing.path.clone().into())
+        .await
+        .map(|repo| repo.display().to_string());
     Ok(Json(listing))
 }
 

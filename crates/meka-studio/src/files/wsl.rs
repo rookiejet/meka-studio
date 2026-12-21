@@ -115,6 +115,25 @@ pub(crate) fn is_installed(path: &Path, installed: &[String]) -> bool {
     })
 }
 
+/// The guest POSIX path `path` names within its distribution, with the distribution:
+/// `\\wsl.localhost\Ubuntu 24.04\home\dev\repo` is `("Ubuntu 24.04", "/home/dev/repo")`, and
+/// the share's root is its guest's `/`. None where `path` is within no WSL share.
+pub(crate) fn guest_path(path: &Path) -> Option<(String, String)> {
+    let distribution = distribution(path)?.to_string_lossy().into_owned();
+    let mut guest = String::from("/");
+    let mut first = true;
+    for component in path.components().skip(1) {
+        if let Component::Normal(name) = component {
+            if !first {
+                guest.push('/');
+            }
+            first = false;
+            guest.push_str(&name.to_string_lossy());
+        }
+    }
+    Some((distribution, guest))
+}
+
 /// Whether `server` names the WSL share's own server, `wsl.localhost` or `wsl$`.
 fn share_server(server: &OsStr) -> bool {
     server.to_str().is_some_and(|server| {
@@ -485,6 +504,42 @@ mod tests {
             r"C:\work",
         ] {
             assert!(!is_installed(Path::new(path), &installed), "{path}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_share_path_names_its_guest_path() {
+        for (path, expected) in [
+            (
+                r"\\wsl.localhost\Ubuntu 24.04\home\dev\repo",
+                Some(("Ubuntu 24.04".to_owned(), "/home/dev/repo".to_owned())),
+            ),
+            (
+                r"\\wsl$\voidlinux-glibc\root",
+                Some(("voidlinux-glibc".to_owned(), "/root".to_owned())),
+            ),
+            (
+                r"\\wsl.localhost\Ubuntu\home\A b\c ",
+                Some(("Ubuntu".to_owned(), "/home/A b/c ".to_owned())),
+            ),
+            (
+                r"\\wsl.localhost\Ubuntu",
+                Some(("Ubuntu".to_owned(), "/".to_owned())),
+            ),
+            (
+                r"\\wsl$\Ubuntu\",
+                Some(("Ubuntu".to_owned(), "/".to_owned())),
+            ),
+            (
+                r"\\?\UNC\wsl.localhost\Void\root",
+                Some(("Void".to_owned(), "/root".to_owned())),
+            ),
+            (r"C:\work", None),
+            (r"\\server\share\home", None),
+            (r"D:\", None),
+        ] {
+            assert_eq!(guest_path(Path::new(path)), expected, "{path}");
         }
     }
 
